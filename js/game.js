@@ -1655,13 +1655,22 @@ class LeonidaGame {
             this.renderer._refreshStartLoadUI();
         }
 
-        // Lazy-boot hidden YouTube soundtrack stream during idle time well AFTER window.load & 100% 3D compilation
-        // so YouTube/DoubleClick never delays page load, First Contentful Paint, or entrance 3D mesh compilation!
-        setTimeout(() => {
-            if (this.ytMusicEnabled && typeof this._ensureYtIframeBooted === "function") {
-                this._ensureYtIframeBooted();
+        // Boot YouTube audio stream ONLY when the player enters Vice City (or on mobile touch after window.load)
+        // so the browser tab loading spinner / window.onload finishes immediately on the entrance screen with zero third-party iframe hang!
+        if (this.renderer && this.renderer.isMobileInit) {
+            const warmAfterLoad = () => {
+                setTimeout(() => {
+                    if (this.ytMusicEnabled && typeof this._ensureYtIframeBooted === "function") {
+                        this._ensureYtIframeBooted();
+                    }
+                }, 1500);
+            };
+            if (typeof document !== "undefined" && document.readyState === "complete") {
+                warmAfterLoad();
+            } else if (typeof window !== "undefined") {
+                window.addEventListener("load", warmAfterLoad, { once: true });
             }
-        }, 1800);
+        }
 
     }
 
@@ -4054,7 +4063,7 @@ class LeonidaGame {
         // only touchend/pointerup/click do! So pointerdown/touchstart only pre-warm WebAudio/iframe without consuming _lastYtKickMs!
         const prewarmAudio = () => {
             if (this.audio) this.audio.resume();
-            if (this.ytMusicEnabled && (this.worldReady || this._hasEnteredModal) && this._ensureYtIframeBooted) {
+            if (this.ytMusicEnabled && this._hasEnteredModal && this._ensureYtIframeBooted) {
                 this._ensureYtIframeBooted();
             }
         };
@@ -4066,7 +4075,7 @@ class LeonidaGame {
             if (!this.ytMusicEnabled) return;
 
             this._ytGestureUnlocked = true;
-            if (!this.worldReady && !this._hasEnteredModal) return;
+            if (!this._hasEnteredModal) return;
 
             const nowMs = performance.now();
 
@@ -4135,7 +4144,7 @@ class LeonidaGame {
 
         setInterval(() => {
 
-            if (this.ytMusicEnabled && !document.hidden && (this.worldReady || this._hasEnteredModal)) {
+            if (this.ytMusicEnabled && !document.hidden && this._hasEnteredModal) {
 
                 if (this.audio && this.audio.ctx && this.audio.ctx.state !== "running") {
 
