@@ -18298,7 +18298,7 @@ class WorldObjectEngine {
             const px0 = Math.round(rw * 0.5 - 148), pw0 = 296, py0 = rh - 2, ph0 = 58;
             rawAoR(px0 - 6, py0, pw0 + 12, ph0 + 6, 1.985, 16, 0.45);
             rawBoxR(px0 - 4, py0, pw0 + 8, ph0 + 4, 1.984, 1.998, [0.08, 0.11, 0.18], 9);
-            rawDeckBoxR(px0, py0, pw0, ph0 - 8, 1.994, 2.0008, 41, [0.90, 0.86, 0.80]);
+            rawDeckBoxR(px0, py0, pw0, ph0 - 8, 1.994, 2.0008, 10, [0.92, 0.88, 0.82]);
             rawBoxR(px0, py0 + ph0 - 8, pw0, 8, 1.994, 2.006, [0.74, 0.70, 0.64], 9); // Street curbstone
             for (const bx of [px0 + 22, px0 + pw0 - 22]) {
                 rawCyl(bx, py0 + 28, 10, 12, 2.00, 2.15, 10, [0.88, 0.72, 0.24], 9, true);
@@ -18311,7 +18311,7 @@ class WorldObjectEngine {
         } else if (porchFace === "N") {
             const px0 = Math.round(rw * 0.5 - 148), pw0 = 296, py0 = -18, ph0 = 58;
             rawBoxR(px0 - 4, py0 - 4, pw0 + 8, ph0 + 4, 1.984, 1.998, [0.08, 0.11, 0.18], 9);
-            rawDeckBoxR(px0, py0 + 8, pw0, ph0 - 8, 1.994, 2.0008, 41, [0.90, 0.86, 0.80]);
+            rawDeckBoxR(px0, py0 + 8, pw0, ph0 - 8, 1.994, 2.0008, 10, [0.92, 0.88, 0.82]);
             rawBoxR(px0, py0, pw0, 8, 1.994, 2.006, [0.74, 0.70, 0.64], 9);
             for (const bx of [px0 + 22, px0 + pw0 - 22]) {
                 rawCyl(bx, py0 + 30, 10, 12, 2.00, 2.15, 10, [0.88, 0.72, 0.24], 9, true);
@@ -18320,7 +18320,7 @@ class WorldObjectEngine {
         } else if (porchFace === "E") {
             const px0 = rw - 2, pw0 = 58, py0 = porchMidY - 128, ph0 = 256;
             rawBoxR(px0, py0 - 4, pw0 + 4, ph0 + 8, 1.984, 1.998, [0.08, 0.11, 0.18], 9);
-            rawDeckBoxR(px0, py0, pw0 - 8, ph0, 1.994, 2.0008, 41, [0.90, 0.86, 0.80]);
+            rawDeckBoxR(px0, py0, pw0 - 8, ph0, 1.994, 2.0008, 10, [0.92, 0.88, 0.82]);
             rawBoxR(px0 + pw0 - 8, py0, 8, ph0, 1.994, 2.006, [0.74, 0.70, 0.64], 9);
             for (const by of [py0 + 22, py0 + ph0 - 22]) {
                 rawCyl(px0 + 26, by, 10, 12, 2.00, 2.15, 10, [0.88, 0.72, 0.24], 9, true);
@@ -18329,7 +18329,7 @@ class WorldObjectEngine {
         } else if (porchFace === "W") {
             const px0 = -56, pw0 = 58, py0 = porchMidY - 128, ph0 = 256;
             rawBoxR(px0 - 4, py0 - 4, pw0 + 4, ph0 + 8, 1.984, 1.998, [0.08, 0.11, 0.18], 9);
-            rawDeckBoxR(px0 + 8, py0, pw0 - 8, ph0, 1.994, 2.0008, 41, [0.90, 0.86, 0.80]);
+            rawDeckBoxR(px0 + 8, py0, pw0 - 8, ph0, 1.994, 2.0008, 10, [0.92, 0.88, 0.82]);
             rawBoxR(px0, py0, 8, ph0, 1.994, 2.006, [0.74, 0.70, 0.64], 9);
             for (const by of [py0 + 22, py0 + ph0 - 22]) {
                 rawCyl(px0 + 32, by, 10, 12, 2.00, 2.15, 10, [0.88, 0.72, 0.24], 9, true);

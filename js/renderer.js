@@ -16998,7 +16998,13 @@ class RetroRenderer {
         ctx.fillStyle = accCol;
         ctx.fillRect(banX + 14, banY + 33, banW - 28, 1.5);
 
-        const cleanTitle = String(intr.name || "ESTABLISHMENT").replace(/[^\x20-\x7E]/g, "").trim();
+        const cleanTitle = String(intr.name || "ESTABLISHMENT")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/&/g, "AND")
+            .replace(/[^\x20-\x7E]/g, "")
+            .replace(/\s+/g, " ")
+            .trim();
         this.drawGta1FontString(ctx, "SUB2", cleanTitle.slice(0, 36), banX + banW * 0.5, banY + 17, 0.92, "center");
 
         ctx.font = "bold 10.5px Consolas, 'Courier New', monospace";
