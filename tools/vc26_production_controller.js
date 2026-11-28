@@ -3663,7 +3663,7 @@ function runSimulations() {
                 `Next-Gen Arcade Diorama stage, authentic GTA1 3D pickup sprites (548..629, 277) & Co-Op STATE sync (intr=${sentStatePkt58 ? sentStatePkt58.intr : "null"}) verified`
             );
             // 6. Execute full renderInterior3DMesh + batchInteriorSprites3D across ALL map interiors & all 4 facings (S/N/E/W) to guarantee 0 ReferenceErrors!
-            const noopGl = new Proxy({ TRIANGLES: 4, FLOAT: 5126, ARRAY_BUFFER: 34962, STREAM_DRAW: 35040, TEXTURE0: 33984, TEXTURE1: 33985, TEXTURE2: 33986, TEXTURE_2D: 3553, DEPTH_TEST: 2929, LEQUAL: 515, BLEND: 3042, SRC_ALPHA: 770, ONE_MINUS_SRC_ALPHA: 771 }, {
+            const noopGl = new Proxy({ isContextLost: () => false, TRIANGLES: 4, FLOAT: 5126, ARRAY_BUFFER: 34962, STREAM_DRAW: 35040, TEXTURE0: 33984, TEXTURE1: 33985, TEXTURE2: 33986, TEXTURE_2D: 3553, DEPTH_TEST: 2929, LEQUAL: 515, BLEND: 3042, SRC_ALPHA: 770, ONE_MINUS_SRC_ALPHA: 771 }, {
                 get(t, k) { return k in t ? t[k] : () => ({}); }
             });
             g58.map.objectEngine.meshProg = {};
