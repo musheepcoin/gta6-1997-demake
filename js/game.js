@@ -1643,11 +1643,25 @@ class LeonidaGame {
 
         if (this._pendingStartGame) {
             this._pendingStartGame = false;
+            if (this._pendingLaunchSafetyTimer) {
+                clearTimeout(this._pendingLaunchSafetyTimer);
+                this._pendingLaunchSafetyTimer = null;
+            }
             setTimeout(() => {
                 this._resetLoopClock = true;
                 this.startGame();
-            }, 32);
+            }, 24);
+        } else if (this.renderer && typeof this.renderer._refreshStartLoadUI === "function") {
+            this.renderer._refreshStartLoadUI();
         }
+
+        // Lazy-boot hidden YouTube soundtrack stream during idle time well AFTER window.load & 100% 3D compilation
+        // so YouTube/DoubleClick never delays page load, First Contentful Paint, or entrance 3D mesh compilation!
+        setTimeout(() => {
+            if (this.ytMusicEnabled && typeof this._ensureYtIframeBooted === "function") {
+                this._ensureYtIframeBooted();
+            }
+        }, 1800);
 
     }
 
@@ -2683,14 +2697,15 @@ class LeonidaGame {
 
             // Start / Character Selection modal shortcut
             const startModal = document.getElementById("start-modal");
-            const startModalOpen = startModal && !startModal.classList.contains("hidden");
+            const startModalOpen = startModal && !startModal.classList.contains("hidden") && !startModal.classList.contains("launching");
             if (!this.started || startModalOpen) {
                 this.clearHeldInputs();
                 if (code === "Enter" || code === "Space") {
                     e.preventDefault();
                     this.startGame();
-                } else if (code === "Escape" && this.started && startModal) {
+                } else if (code === "Escape" && this._hasEnteredModal && startModal) {
                     startModal.classList.add("hidden");
+                    startModal.classList.remove("launching", "is-launching-wait");
                 }
                 // Block gameplay movement/weapon/vehicle keys while the character selection modal is open
                 return;
@@ -2899,15 +2914,18 @@ class LeonidaGame {
 
                 if (modal) {
 
-                    const willShow = modal.classList.contains("hidden");
-                    if (willShow) this.clearHeldInputs();
-
-                    modal.classList.toggle("hidden");
-
-                    if (willShow && typeof this.renderAllTimeHighScoresUI === "function") {
-
-                        this.renderAllTimeHighScoresUI();
-
+                    const willShow = modal.classList.contains("hidden") || modal.classList.contains("launching");
+                    if (willShow) {
+                        this.clearHeldInputs();
+                        modal.classList.remove("hidden", "launching", "is-launching-wait");
+                        if (typeof this.renderAllTimeHighScoresUI === "function") {
+                            this.renderAllTimeHighScoresUI();
+                        }
+                        if (this.renderer && typeof this.renderer._refreshStartLoadUI === "function") {
+                            this.renderer._refreshStartLoadUI();
+                        }
+                    } else {
+                        modal.classList.add("hidden");
                     }
 
                 }
@@ -3945,8 +3963,9 @@ class LeonidaGame {
 
 
 
-        // Boot YouTube IFrame API immediately on desktop; defer on mobile until user explicitly toggles Music ON
-        if (this.ytMusicEnabled) {
+        // Defer hidden YouTube IFrame API until AFTER 3D Vice City boot assets finish compiling (or first user gesture)
+        // so third-party YouTube/DoubleClick requests never delay entrance loading!
+        if (this.ytMusicEnabled && this.worldReady) {
             this._ensureYtIframeBooted();
         }
 
@@ -4035,7 +4054,7 @@ class LeonidaGame {
         // only touchend/pointerup/click do! So pointerdown/touchstart only pre-warm WebAudio/iframe without consuming _lastYtKickMs!
         const prewarmAudio = () => {
             if (this.audio) this.audio.resume();
-            if (this.ytMusicEnabled && this._ensureYtIframeBooted) {
+            if (this.ytMusicEnabled && (this.worldReady || this._hasEnteredModal) && this._ensureYtIframeBooted) {
                 this._ensureYtIframeBooted();
             }
         };
@@ -4046,6 +4065,9 @@ class LeonidaGame {
 
             if (!this.ytMusicEnabled) return;
 
+            this._ytGestureUnlocked = true;
+            if (!this.worldReady && !this._hasEnteredModal) return;
+
             const nowMs = performance.now();
 
             // Clear stale pre-gesture buffering state if it stalled waiting for user interaction
@@ -4053,7 +4075,7 @@ class LeonidaGame {
                 this._ytBuffering = false;
             }
 
-            if (!this._ytGestureUnlocked || (!this.ytActuallyPlaying && !this._ytBuffering)) {
+            if (!this.ytActuallyPlaying && !this._ytBuffering) {
 
                 if (nowMs - (this._lastYtKickMs || 0) > 450) {
 
@@ -4113,7 +4135,7 @@ class LeonidaGame {
 
         setInterval(() => {
 
-            if (this.ytMusicEnabled && !document.hidden) {
+            if (this.ytMusicEnabled && !document.hidden && (this.worldReady || this._hasEnteredModal)) {
 
                 if (this.audio && this.audio.ctx && this.audio.ctx.state !== "running") {
 
@@ -5020,22 +5042,13 @@ class LeonidaGame {
 
 
 
-    startGame() {
+    startGame(forceReveal = false) {
         this.started = true;
-        this._hasEnteredModal = true;
         this._resetLoopClock = true;
-        this._pendingStartGame = !this.worldReady;
-
-        // Immediately hide #start-modal so the player is NEVER stuck on the modal screen
-        const modal = document.getElementById("start-modal");
-        if (modal) modal.classList.add("hidden");
 
         try {
             if (this.audio && typeof this.audio.resume === "function") {
                 this.audio.resume();
-            }
-            if (this.ytMusicEnabled && typeof this.setYouTubeMusicEnabled === "function") {
-                this.setYouTubeMusicEnabled(true);
             }
         } catch (e) {
             console.warn("audio.resume warning:", e);
@@ -5069,6 +5082,62 @@ class LeonidaGame {
 
         if (this.jason) {
             this.jason.pedType = chosenCharId === "JASON" ? "lucia" : "jason";
+        }
+
+        const modal = document.getElementById("start-modal");
+
+        // If user clicked Play / pressed Enter while 3D assets are still compiling (<100%),
+        // keep the sleek entrance progress card visible in locked-in LAUNCHING mode and enter seamlessly at 100%!
+        if (!this.worldReady && !forceReveal && modal && !modal.classList.contains("hidden")) {
+            this._pendingStartGame = true;
+            if (this.audio && typeof this.audio.playBeep === "function") {
+                this.audio.playBeep(784, 0.05, "triangle", 0.05);
+            }
+            if (this.renderer && typeof this.renderer._refreshStartLoadUI === "function") {
+                this.renderer._refreshStartLoadUI();
+            }
+            if (!this._pendingLaunchSafetyTimer) {
+                this._pendingLaunchSafetyTimer = setTimeout(() => {
+                    this._pendingLaunchSafetyTimer = null;
+                    if (this._pendingStartGame) {
+                        this._pendingStartGame = false;
+                        this.startGame(true);
+                    }
+                }, 4500);
+            }
+            return;
+        }
+
+        this._pendingStartGame = false;
+        this._hasEnteredModal = true;
+        if (this._pendingLaunchSafetyTimer) {
+            clearTimeout(this._pendingLaunchSafetyTimer);
+            this._pendingLaunchSafetyTimer = null;
+        }
+
+        // Smooth 200ms GPU zoom-fade reveal into live 3D Ocean Drive (while immediately unlocking controls via .launching!)
+        if (modal) {
+            modal.classList.remove("is-launching-wait");
+            if (!modal.classList.contains("hidden")) {
+                modal.classList.add("launching");
+                if (this._modalHideTimer) clearTimeout(this._modalHideTimer);
+                this._modalHideTimer = setTimeout(() => {
+                    this._modalHideTimer = null;
+                    modal.classList.add("hidden");
+                    modal.classList.remove("launching");
+                }, 200);
+            }
+        }
+
+        try {
+            if (this.audio && typeof this.audio.playBeep === "function") {
+                this.audio.playBeep(880, 0.06, "sine", 0.05);
+            }
+            if (this.ytMusicEnabled && typeof this.setYouTubeMusicEnabled === "function") {
+                this.setYouTubeMusicEnabled(true);
+            }
+        } catch (e) {
+            console.warn("audio launch warning:", e);
         }
 
         try {
@@ -21544,6 +21613,14 @@ class LeonidaGame {
             last = now;
 
             try {
+                if (!this._startModalEl && typeof document !== "undefined") {
+                    this._startModalEl = document.getElementById("start-modal");
+                }
+                // Free 100% of CPU/GPU cycles during entrance asset decoding & 3D mesh compilation
+                // while #start-modal covers the uncompiled world!
+                if (!this.worldReady && this._startModalEl && !this._startModalEl.classList.contains("hidden")) {
+                    return;
+                }
                 this.update(dt);
                 if (doRender && this.renderer) {
                     this.renderer.render(this, dt);

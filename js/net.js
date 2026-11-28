@@ -170,6 +170,7 @@ class ViceNetworkManager {
                 if (this.ws !== ws) return;
                 this.wsConnected = true;
                 this.statusText = `DEDICATED (${this.roomCode})`;
+                this.updateServerListUI();
                 // Tear down any P2P WebRTC fallback timers/sockets since the dedicated server is connected
                 if (this._slotDialTimer) {
                     clearInterval(this._slotDialTimer);
@@ -205,6 +206,7 @@ class ViceNetworkManager {
                 this._serverBootstrapApplied = false;
                 this.serverRoomCounts = null;
                 this.ws = null;
+                this.updateServerListUI();
                 if (this.wsUrl) {
                     const retryCount = (this._wsRetryCount = Math.min(6, (this._wsRetryCount || 0) + 1));
                     const delayMs = Math.min(12000, 1800 + retryCount * 1200);
@@ -666,8 +668,10 @@ class ViceNetworkManager {
     updateServerListUI() {
         if (typeof document === "undefined") return;
         const servers = ["VICE26", "MIAMI86", "KEYS305"];
+        let totalOnline = 0;
         for (const srv of servers) {
             const count = this.getServerPlayerCount(srv);
+            totalOnline += Math.max(0, count);
             const countEl = document.getElementById(`srv-count-${srv}`) || (srv === "VICE26" ? document.getElementById("srv-count-VICE97") : null);
             const dotEl = document.getElementById(`srv-dot-${srv}`) || (srv === "VICE26" ? document.getElementById("srv-dot-VICE97") : null);
             if (countEl) {
@@ -681,6 +685,19 @@ class ViceNetworkManager {
             }
             if (dotEl) {
                 dotEl.classList.toggle("online", count > 0);
+            }
+        }
+        const netPill = document.getElementById("start-net-pill");
+        if (netPill) {
+            if (this.wsConnected) {
+                netPill.textContent = `🟢 SERVER LIVE • ${Math.max(1, totalOnline)} ONLINE`;
+                netPill.classList.add("is-online");
+            } else if (this.wsUrl) {
+                netPill.textContent = "🌐 WSS SYNCING...";
+                netPill.classList.remove("is-online");
+            } else {
+                netPill.textContent = "🟢 MESH READY";
+                netPill.classList.add("is-online");
             }
         }
     }

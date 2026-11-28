@@ -6442,28 +6442,119 @@ class RetroRenderer {
 
     loadAuthenticGta1Assets() {
         this.loadProgress = 0;
-        this.loadTotal = 8;
-        this.loadStageLabel = "DOWNLOADING ASSETS...";
+        this.loadTotal = 9;
+        this.loadStageLabel = "STREAMING LEONIDA 3D ASSETS...";
+        this._visualLoadPct = 6;
         let viceTilesLoaded = false;
         let spritesLoaded = false;
         let mapBinBuffer = null;
+        let mapBinRatio = 0;
         let buildingPipeline = false;
 
-        const updateStartModalButton = (ready = false) => {
+        const getTargetLoadPct = () => {
+            if (this.gta1Ready && this.cmpReady) return 100;
+            if (!buildingPipeline) {
+                const dlUnits =
+                    (viceTilesLoaded ? 1.0 : 0.12) +
+                    (spritesLoaded ? 1.0 : 0.12) +
+                    (this.gta1Meta ? 1.0 : 0.15) +
+                    (mapBinBuffer ? 1.0 : Math.min(0.92, mapBinRatio * 0.92));
+                return Math.min(48, Math.max(6, Math.round((dlUnits / 4.0) * 48)));
+            }
+            return Math.min(99, Math.max(50, Math.round((this.loadProgress / this.loadTotal) * 100)));
+        };
+
+        const applyStartLoadDom = (pctVal, ready = false) => {
             if (typeof document === "undefined") return;
+            const modal = document.getElementById("start-modal");
+            const wrap = document.getElementById("start-load-wrap");
+            const stageEl = document.getElementById("start-load-stage");
+            const pctEl = document.getElementById("start-load-pct");
+            const fillEl = document.getElementById("start-load-fill");
             const btn = document.getElementById("btn-start-game");
-            if (!btn) return;
-            if (ready) {
-                btn.textContent = "[ ENTER VICE CITY 26 — PLAY NOW (ENTER) ]";
+            const pendingClick = Boolean(window.game && window.game._pendingStartGame);
+            const reopenedInGame = Boolean(window.game && window.game._hasEnteredModal && !pendingClick);
+            const clampedPct = ready ? 100 : Math.min(99, Math.max(6, Math.round(pctVal)));
+
+            if (modal) {
+                modal.classList.toggle("world-ready", Boolean(ready));
+                modal.classList.toggle("is-launching-wait", pendingClick && !ready);
+            }
+            if (wrap) {
+                wrap.classList.toggle("is-ready", Boolean(ready));
+                wrap.classList.toggle("is-launching-wait", pendingClick && !ready);
+            }
+            if (fillEl) {
+                fillEl.style.width = `${clampedPct}%`;
+            }
+            if (pctEl) {
+                pctEl.textContent = `${clampedPct}%`;
+            }
+            if (stageEl) {
+                if (ready) {
+                    stageEl.textContent = reopenedInGame
+                        ? "🟢 WORLD ACTIVE • SELECT CHARACTER OR SERVER"
+                        : "🌴 3D ENGINE READY • 60 FPS OCEAN DRIVE LIVE";
+                } else if (pendingClick) {
+                    stageEl.textContent = `🚀 LAUNCHING WORLD — ${this.loadStageLabel}`;
+                } else {
+                    stageEl.textContent = `⚡ ${this.loadStageLabel}`;
+                }
+            }
+            if (btn) {
+                btn.classList.toggle("is-ready", Boolean(ready));
+                btn.classList.toggle("is-launching-wait", pendingClick && !ready);
                 btn.style.opacity = "1";
+                if (ready) {
+                    btn.textContent = reopenedInGame
+                        ? "[ ▶ APPLY CHARACTER & RESUME (ENTER / ESC) ]"
+                        : "[ ▶ ENTER VICE CITY 26 — PLAY NOW (ENTER) ]";
+                } else if (pendingClick) {
+                    const nick = (window.game && window.game.player && window.game.player.nickname) || "PLAYER";
+                    btn.textContent = `🚀 ENTERING AS ${nick} (${clampedPct}%)...`;
+                } else {
+                    btn.textContent = `[ ▶ ENTER VICE CITY 26 — READY AT 100% (${clampedPct}%) ]`;
+                }
+            }
+        };
+
+        const updateStartModalButton = (ready = false) => {
+            const targetPct = ready ? 100 : getTargetLoadPct();
+            if (ready) {
+                this._visualLoadPct = 100;
+                if (this._loadSmoothRaf && typeof cancelAnimationFrame === "function") {
+                    cancelAnimationFrame(this._loadSmoothRaf);
+                    this._loadSmoothRaf = 0;
+                }
+                applyStartLoadDom(100, true);
                 return;
             }
-            const pct = Math.min(99, Math.max(5, Math.round(((this.loadProgress || 0) / (this.loadTotal || 8)) * 100)));
-            const pendingClick = Boolean(window.game && window.game._pendingStartGame);
-            btn.textContent = pendingClick
-                ? `⏳ ENTERING VICE CITY 26 (${pct}%) — ${this.loadStageLabel}`
-                : `⏳ LOADING VICE CITY 26 (${pct}%) — CLICK OR PRESS ENTER`;
+            if ((this._visualLoadPct || 0) < targetPct) {
+                this._visualLoadPct = Math.max(this._visualLoadPct || 6, targetPct - 4);
+            }
+            applyStartLoadDom(this._visualLoadPct, false);
+
+            if (!this._loadSmoothRaf && typeof requestAnimationFrame === "function") {
+                const tickSmooth = () => {
+                    this._loadSmoothRaf = 0;
+                    if (this.gta1Ready && this.cmpReady) {
+                        applyStartLoadDom(100, true);
+                        return;
+                    }
+                    const tgt = getTargetLoadPct();
+                    const cur = this._visualLoadPct || 6;
+                    const next = cur < tgt ? Math.min(tgt, cur + Math.max(0.6, (tgt - cur) * 0.28)) : cur;
+                    this._visualLoadPct = next;
+                    applyStartLoadDom(next, false);
+                    if (next < 99 && !(this.gta1Ready && this.cmpReady)) {
+                        this._loadSmoothRaf = requestAnimationFrame(tickSmooth);
+                    }
+                };
+                this._loadSmoothRaf = requestAnimationFrame(tickSmooth);
+            }
         };
+        this._refreshStartLoadUI = () => updateStartModalButton(Boolean(this.gta1Ready && this.cmpReady));
+        updateStartModalButton(false);
 
         const checkReady = () => {
             if (!buildingPipeline) {
@@ -6477,136 +6568,145 @@ class RetroRenderer {
 
             if (viceTilesLoaded && spritesLoaded && this.gta1Meta && mapBinBuffer && !this.gta1Ready && !buildingPipeline) {
                 buildingPipeline = true;
-                this.loadStageLabel = "BUILDING 3D TEXTURES...";
+                this.loadProgress = 4.5;
+                this.loadStageLabel = "BUILDING 3D VOXEL TEXTURES...";
                 updateStartModalButton(false);
 
-                try {
-                    this.vehicleBySprIdx = {};
-                    if (this.gta1Meta && this.gta1Meta.sprites && Array.isArray(this.gta1Meta.sprites.vehicles)) {
-                        for (const ve of this.gta1Meta.sprites.vehicles) {
-                            this.vehicleBySprIdx[String(ve.spr_idx)] = ve;
-                        }
-                    }
-                    if (this.gl) {
-                        const enhancedViceTiles = this.processViceTilesRtx(this.gta1TilesViceImg);
-                        this.tilesTexVice = this.createGLTexture(enhancedViceTiles, true);
-                        if (enhancedViceTiles && enhancedViceTiles !== this.gta1TilesViceImg) {
-                            enhancedViceTiles.width = 1;
-                            enhancedViceTiles.height = 1;
-                        }
-                        this.tilesTexNyc = this.tilesTexNyc || this.tilesTexVice;
-                        this.tilesTex = this.mapStyle === "VICE" ? this.tilesTexVice : this.tilesTexNyc;
-                    }
-                } catch (err) {
-                    console.error("Stage 1 (Vice tiles texture) error:", err);
-                }
-
-                // Use un-throttled setTimeout micro-slices (instead of nested requestAnimationFrame)
-                // so startup compilation never stalls in background tabs or throttled webviews,
-                // and never blocks the main thread for 1+ second in a single frame!
+                // Non-blocking micro-slices across ALL compilation stages (including Stage 1!)
+                // so #start-modal typing, character selection, and progress animation stay silky-smooth at 60 FPS!
                 setTimeout(() => {
                     try {
-                        this.loadProgress = 5;
-                        this.loadStageLabel = "PROCESSING SPRITE ATLAS...";
-                        updateStartModalButton(false);
-                        if (this.gl) {
-                            const enhancedSprites = this.processGtaSpritesRtx(this.gta1SpritesImg, this.gta1Meta);
-                            this.spritesTex = this.createGLTexture(enhancedSprites, true);
-                            if (enhancedSprites && enhancedSprites !== this.gta1SpritesImg) {
-                                enhancedSprites.width = 1;
-                                enhancedSprites.height = 1;
+                        this.vehicleBySprIdx = {};
+                        if (this.gta1Meta && this.gta1Meta.sprites && Array.isArray(this.gta1Meta.sprites.vehicles)) {
+                            for (const ve of this.gta1Meta.sprites.vehicles) {
+                                this.vehicleBySprIdx[String(ve.spr_idx)] = ve;
                             }
                         }
+                        if (this.gl) {
+                            const enhancedViceTiles = this.processViceTilesRtx(this.gta1TilesViceImg);
+                            this.tilesTexVice = this.createGLTexture(enhancedViceTiles, true);
+                            if (enhancedViceTiles && enhancedViceTiles !== this.gta1TilesViceImg) {
+                                enhancedViceTiles.width = 1;
+                                enhancedViceTiles.height = 1;
+                            }
+                            this.tilesTexNyc = this.tilesTexNyc || this.tilesTexVice;
+                            this.tilesTex = this.mapStyle === "VICE" ? this.tilesTexVice : this.tilesTexNyc;
+                        }
                     } catch (err) {
-                        console.error("Stage 2 (Sprites atlas) error:", err);
+                        console.error("Stage 1 (Vice tiles texture) error:", err);
                     }
 
                     setTimeout(() => {
                         try {
-                            this.loadProgress = 6;
-                            this.loadStageLabel = "DECODING LEONIDA 3D MAP...";
+                            this.loadProgress = 5.4;
+                            this.loadStageLabel = "PROCESSING HD SPRITE ATLAS...";
                             updateStartModalButton(false);
-                            this.map.mapStyle = this.mapStyle;
-                            this.map.loadCmpBinary(mapBinBuffer, this.gta1Meta ? this.gta1Meta.districts : null);
-                            mapBinBuffer = null;
+                            if (this.gl) {
+                                const enhancedSprites = this.processGtaSpritesRtx(this.gta1SpritesImg, this.gta1Meta);
+                                this.spritesTex = this.createGLTexture(enhancedSprites, true);
+                                if (enhancedSprites && enhancedSprites !== this.gta1SpritesImg) {
+                                    enhancedSprites.width = 1;
+                                    enhancedSprites.height = 1;
+                                }
+                            }
                         } catch (err) {
-                            console.error("Stage 3 (loadCmpBinary) error:", err);
+                            console.error("Stage 2 (Sprites atlas) error:", err);
                         }
 
                         setTimeout(() => {
                             try {
-                                this.loadProgress = 7;
-                                this.loadStageLabel = "BUILDING 3D CITY MESH...";
+                                this.loadProgress = 6.3;
+                                this.loadStageLabel = "DECODING 512×512 LEONIDA MAP...";
                                 updateStartModalButton(false);
-                                this.buildCityMesh(true);
+                                this.map.mapStyle = this.mapStyle;
+                                this.map.loadCmpBinary(mapBinBuffer, this.gta1Meta ? this.gta1Meta.districts : null);
+                                mapBinBuffer = null;
                             } catch (err) {
-                                console.error("Stage 4 (buildCityMesh) error:", err);
+                                console.error("Stage 3 (loadCmpBinary) error:", err);
                             }
 
                             setTimeout(() => {
                                 try {
-                                    this.loadStageLabel = "BUILDING 3D PROPS & LANDMARKS...";
-                                    if (this.gl && this.map && this.map.objectEngine) {
-                                        this.map.objectEngine.buildStatic3DMesh(this.gl, this);
-                                    }
+                                    this.loadProgress = 7.2;
+                                    this.loadStageLabel = "COMPILING 3D CITY MESH...";
+                                    updateStartModalButton(false);
+                                    this.buildCityMesh(true);
                                 } catch (err) {
-                                    console.error("Stage 5A (Static3DMesh) error:", err);
+                                    console.error("Stage 4 (buildCityMesh) error:", err);
                                 }
 
                                 setTimeout(() => {
                                     try {
-                                        this.loadStageLabel = "BAKING SOLAR SHADOWS...";
-                                        this.buildDayLightTexture();
+                                        this.loadProgress = 7.9;
+                                        this.loadStageLabel = "BUILDING 3D PROPS & LANDMARKS...";
+                                        updateStartModalButton(false);
+                                        if (this.gl && this.map && this.map.objectEngine) {
+                                            this.map.objectEngine.buildStatic3DMesh(this.gl, this);
+                                        }
                                     } catch (err) {
-                                        console.error("Stage 5B (DayLightTex) error:", err);
+                                        console.error("Stage 5A (Static3DMesh) error:", err);
                                     }
 
                                     setTimeout(() => {
                                         try {
-                                            this.loadStageLabel = "BAKING RADAR & SPAWNING TRAFFIC...";
-                                            this.bakeRadarBackground();
+                                            this.loadProgress = 8.4;
+                                            this.loadStageLabel = "BAKING SOLAR SHADOWS...";
+                                            updateStartModalButton(false);
+                                            this.buildDayLightTexture();
                                         } catch (err) {
-                                            console.error("Stage 5C (bakeRadarBackground) error:", err);
+                                            console.error("Stage 5B (DayLightTex) error:", err);
                                         }
 
-                                        this.loadProgress = 8;
-                                        this.gta1Ready = true;
-                                        this.cmpReady = true;
-                                        updateStartModalButton(true);
-
                                         setTimeout(() => {
-                                            if (window.game && typeof window.game.onCmpLoaded === "function") {
-                                                try {
-                                                    window.game.onCmpLoaded(this.gta1Meta);
-                                                } catch (err) {
-                                                    console.error("Stage 5D (onCmpLoaded) error:", err);
-                                                }
+                                            try {
+                                                this.loadProgress = 8.8;
+                                                this.loadStageLabel = "SYNCING RADAR & TRAFFIC...";
+                                                updateStartModalButton(false);
+                                                this.bakeRadarBackground();
+                                            } catch (err) {
+                                                console.error("Stage 5C (bakeRadarBackground) error:", err);
                                             }
 
-                                            // Only preload secondary NYC classic tile atlas on desktop; on mobile, lazy-load only if user switches to NYC
-                                            if (!this.isMobileInit) {
-                                                loadImageWithRetry(this.gta1TilesImg, "assets/gta1/gta1_tiles.png?v=98_11", () => {
-                                                    if (this.gl) {
-                                                        this.tilesTexNyc = this.createGLTexture(this.gta1TilesImg, true);
-                                                        if (this.mapStyle === "NYC") {
-                                                            this.tilesTex = this.tilesTexNyc;
-                                                        }
+                                            this.loadProgress = 9;
+                                            this.gta1Ready = true;
+                                            this.cmpReady = true;
+                                            updateStartModalButton(true);
+
+                                            setTimeout(() => {
+                                                if (window.game && typeof window.game.onCmpLoaded === "function") {
+                                                    try {
+                                                        window.game.onCmpLoaded(this.gta1Meta);
+                                                    } catch (err) {
+                                                        console.error("Stage 5D (onCmpLoaded) error:", err);
                                                     }
-                                                });
-                                            }
-                                        }, 24);
-                                    }, 24);
-                                }, 24);
-                            }, 24);
-                        }, 16);
-                    }, 16);
-                }, 16);
+                                                }
+
+                                                // Only preload secondary NYC classic tile atlas on desktop after Ocean Drive is live
+                                                if (!this.isMobileInit) {
+                                                    loadImageWithRetry(this.gta1TilesImg, "assets/gta1/gta1_tiles.png?v=98_11", () => {
+                                                        if (this.gl) {
+                                                            this.tilesTexNyc = this.createGLTexture(this.gta1TilesImg, true);
+                                                            if (this.mapStyle === "NYC") {
+                                                                this.tilesTex = this.tilesTexNyc;
+                                                            }
+                                                        }
+                                                    });
+                                                }
+                                            }, 12);
+                                        }, 12);
+                                    }, 12);
+                                }, 12);
+                            }, 10);
+                        }, 10);
+                    }, 10);
+                }, 8);
             }
         };
 
         const loadImageWithRetry = (img, baseUrl, onSuccess, maxRetries = 5, allowFallback = false) => {
             let attempt = 0;
             let settled = false;
+            try { img.decoding = "async"; } catch (_e) {}
             const finish = () => {
                 if (settled) return;
                 settled = true;
@@ -6633,7 +6733,7 @@ class RetroRenderer {
         };
         this._loadImageWithRetry = loadImageWithRetry;
 
-        const fetchWithRetry = (url, asArrayBuffer = false, maxRetries = 5) => {
+        const fetchWithRetry = (url, asArrayBuffer = false, maxRetries = 5, onBytesProgress = null) => {
             let attempt = 0;
             const sep = url.includes("?") ? "&" : "?";
             const run = () =>
@@ -6643,7 +6743,32 @@ class RetroRenderer {
                 )
                     .then((res) => {
                         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                        return asArrayBuffer ? res.arrayBuffer() : res.json();
+                        if (!asArrayBuffer) return res.json();
+                        if (onBytesProgress && res.body && typeof res.body.getReader === "function") {
+                            const totalBytes = Number(res.headers && res.headers.get("content-length")) || 1580000;
+                            const reader = res.body.getReader();
+                            const chunks = [];
+                            let received = 0;
+                            const pump = () =>
+                                reader.read().then(({ done, value }) => {
+                                    if (done) {
+                                        const out = new Uint8Array(received);
+                                        let offset = 0;
+                                        for (let i = 0; i < chunks.length; i++) {
+                                            out.set(chunks[i], offset);
+                                            offset += chunks[i].byteLength;
+                                        }
+                                        onBytesProgress(1);
+                                        return out.buffer;
+                                    }
+                                    chunks.push(value);
+                                    received += value.byteLength;
+                                    onBytesProgress(Math.min(0.98, received / totalBytes));
+                                    return pump();
+                                });
+                            return pump();
+                        }
+                        return res.arrayBuffer();
                     })
                     .catch((err) => {
                         attempt++;
@@ -6699,8 +6824,12 @@ class RetroRenderer {
             })
             .catch((err) => console.error("Failed to load gta1_meta.json:", err));
 
-        fetchWithRetry("assets/gta1/gta1_map.bin?v=101_89", true)
+        fetchWithRetry("assets/gta1/gta1_map.bin?v=101_89", true, 5, (ratio) => {
+            mapBinRatio = Math.max(mapBinRatio, ratio || 0);
+            updateStartModalButton(false);
+        })
             .then((buf) => {
+                mapBinRatio = 1;
                 mapBinBuffer = buf;
                 checkReady();
             })
@@ -20091,7 +20220,7 @@ class RetroRenderer {
             ctx.lineWidth = 1;
             ctx.strokeRect(rx + 3, ry + 3, rw - 6, rh - 6);
             ctx.restore();
-            return;
+            return true;
         }
         if (this.charPortraitsReady && this.charPortraitsImg && this.charPortraitsImg.width > 0 && charGridIndex[upperChar] !== undefined) {
             const idx = charGridIndex[upperChar];
@@ -20130,16 +20259,44 @@ class RetroRenderer {
             ctx.lineWidth = 1;
             ctx.strokeRect(rx + 3, ry + 3, rw - 6, rh - 6);
             ctx.restore();
-            return;
+            return true;
         }
 
-        // Clean dark frame while portrait sheet loads
-        ctx.fillStyle = "#0b0f19";
+        // Stylized Vice City Neon Monogram Placeholder while portrait atlas decodes (<80ms)
+        const bgGrad = ctx.createLinearGradient(rx, ry, rx + rw, ry + rh);
+        bgGrad.addColorStop(0, "#140b29");
+        bgGrad.addColorStop(0.55, "#0b1326");
+        bgGrad.addColorStop(1, "#1e1035");
+        ctx.fillStyle = bgGrad;
         ctx.fillRect(rx, ry, rw, rh);
-        ctx.strokeStyle = opts.alert ? "#ff1e38" : "#ff2a85";
+
+        const badgeColors = {
+            LUCIA: "#ff2a85", JASON: "#00f0ff", DREQUAN: "#ef4444", REALDIMEZ: "#a3e635",
+            RAUL: "#fbbf24", CALISTA: "#2dd4bf", TOMMY: "#38bdf8", TREVOR: "#f97316",
+            CJ: "#22c55e", NIKO: "#a855f7", BIGSMOKE: "#84cc16", CROCKETT: "#fde047"
+        };
+        const accent = badgeColors[upperChar] || "#00f0ff";
+        const cx = rx + rw * 0.5;
+        const cy = ry + rh * 0.5;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
+        ctx.beginPath();
+        ctx.arc(cx, cy - rh * 0.08, rw * 0.20, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx, cy + rh * 0.34, rw * 0.32, Math.PI, 0);
+        ctx.fill();
+
+        ctx.fillStyle = accent;
+        ctx.font = `900 ${Math.max(12, Math.round(rw * 0.30))}px Impact, Arial Black, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(upperChar.slice(0, 2), cx, cy + 1);
+
+        ctx.strokeStyle = opts.alert ? "#ff1e38" : accent;
         ctx.lineWidth = Math.max(2, rw * 0.035);
         ctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
         ctx.restore();
+        return false;
     }
 
     drawCharacterPortrait(canvasEl, character = "LUCIA", opts = {}) {
@@ -20147,7 +20304,10 @@ class RetroRenderer {
         const ctx = canvasEl.getContext("2d");
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
-        this.drawPixelPortraitRect(ctx, 0, 0, canvasEl.width, canvasEl.height, character, opts);
+        const ready = this.drawPixelPortraitRect(ctx, 0, 0, canvasEl.width, canvasEl.height, character, opts);
+        if (canvasEl.parentElement && canvasEl.parentElement.classList && canvasEl.parentElement.classList.contains("mugshot-card")) {
+            canvasEl.parentElement.classList.toggle("portrait-loaded", Boolean(ready));
+        }
     }
 
     bakeRadarBackground() {
