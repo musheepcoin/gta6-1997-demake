@@ -3668,6 +3668,9 @@ function runSimulations() {
             });
             g58.map.objectEngine.meshProg = {};
             g58.map.objectEngine.meshLocs = { aPos: 0, aUV: 1, aColor: 2, uViewProj: {}, uNightTint: {}, uSunsetTint: {}, uExtMode: {}, uCutawayRect: {}, uCutawayOuter: {}, uIndoorMood: {}, uSunDir: {}, uTex: {}, uTilesTex: {}, uDayLightTex: {} };
+            if (!g58.renderer.gta1Meta || !g58.renderer.gta1Meta.sprites) {
+                g58.renderer.gta1Meta = { sprites: { objects: {}, peds: {} } };
+            }
             const vpMock = new Float32Array(16);
             let renderedCount58 = 0;
             for (const it58 of g58.map.interiors) {
