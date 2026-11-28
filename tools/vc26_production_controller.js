@@ -3668,6 +3668,7 @@ function runSimulations() {
             });
             g58.map.objectEngine.initShader = () => {};
             g58.map.objectEngine.meshProg = {};
+            g58.renderer.glLost = false;
             g58.map.objectEngine.meshLocs = { aPos: 0, aUV: 1, aColor: 2, uViewProj: {}, uNightTint: {}, uSunsetTint: {}, uExtMode: {}, uCutawayRect: {}, uCutawayOuter: {}, uIndoorMood: {}, uSunDir: {}, uTex: {}, uTilesTex: {}, uDayLightTex: {} };
             g58.renderer.spritesTex = {};
             g58.renderer.tilesTexVice = {};
