@@ -3666,7 +3666,7 @@ function runSimulations() {
             const noopGl = new Proxy({ isContextLost: () => false, TRIANGLES: 4, FLOAT: 5126, ARRAY_BUFFER: 34962, STREAM_DRAW: 35040, TEXTURE0: 33984, TEXTURE1: 33985, TEXTURE2: 33986, TEXTURE_2D: 3553, DEPTH_TEST: 2929, LEQUAL: 515, BLEND: 3042, SRC_ALPHA: 770, ONE_MINUS_SRC_ALPHA: 771 }, {
                 get(t, k) { return k in t ? t[k] : () => ({}); }
             });
-            g58.map.objectEngine.meshGl = noopGl;
+            g58.map.objectEngine.initShader = () => {};
             g58.map.objectEngine.meshProg = {};
             g58.map.objectEngine.meshLocs = { aPos: 0, aUV: 1, aColor: 2, uViewProj: {}, uNightTint: {}, uSunsetTint: {}, uExtMode: {}, uCutawayRect: {}, uCutawayOuter: {}, uIndoorMood: {}, uSunDir: {}, uTex: {}, uTilesTex: {}, uDayLightTex: {} };
             g58.renderer.spritesTex = {};
