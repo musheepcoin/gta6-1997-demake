@@ -65,6 +65,7 @@ function createGameInstance(cmpBuf, forceFresh = false) {
                 return () => ({ addColorStop: noop });
             }
             if (prop === "getImageData") return () => ({ data: new Uint8ClampedArray(16) });
+            if (prop === "createImageData") return (w, h) => ({ data: new Uint8ClampedArray((w || 16) * (h || 16) * 4) });
             return t[prop] !== undefined ? t[prop] : noop;
         },
         set(t, prop, val) { t[prop] = val; return true; }
