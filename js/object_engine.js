@@ -18129,6 +18129,21 @@ class WorldObjectEngine {
             rawBoxR(r.x, r.y, r.w, r.h, botH, topH, col, matId, alpha);
         };
 
+        const rawDeckBoxR = (x, y, w, h, yBot, yTop, tileIdx = 41, col = [0.90, 0.86, 0.80]) => {
+            const x0 = (ox + x) / TILE_SIZE, x1 = (ox + x + w) / TILE_SIZE;
+            const z0 = (oy + y) / TILE_SIZE, z1 = (oy + y + h) / TILE_SIZE;
+            const [r, g, b] = col;
+            const tNW = [x0, yTop, z0], tNE = [x1, yTop, z0], tSW = [x0, yTop, z1], tSE = [x1, yTop, z1];
+            const bNW = [x0, yBot, z0], bNE = [x1, yBot, z0], bSW = [x0, yBot, z1], bSE = [x1, yBot, z1];
+            const [su0, sv0, su1, sv1] = getTileUV(tileIdx);
+            pushQuad(tSW, tSE, bSW, bSE, su0, sv0, su1, sv1, r * 0.92, g * 0.92, b * 0.94, 1.0);
+            pushQuad(tNE, tNW, bNE, bNW, su0, sv0, su1, sv1, r * 0.80, g * 0.82, b * 0.86, 1.0);
+            pushQuad(tNW, tSW, bNW, bSW, su0, sv0, su1, sv1, r * 0.88, g * 0.89, b * 0.92, 1.0);
+            pushQuad(tSE, tNE, bSE, bNE, su0, sv0, su1, sv1, r * 0.86, g * 0.87, b * 0.90, 1.0);
+            const [wu, wv] = encLidWorldUV(tileIdx);
+            pushQuad(tNW, tNE, tSW, tSE, wu, wv, wu, wv, r, g, b, 1.0);
+        };
+
         const deckBoxR = (wx, wy, ww, wh, yBot, yTop, sideTileIdx = 199, sideCol = [0.84, 0.72, 0.58]) => {
             const tr = trRect(wx, wy, ww, wh);
             const x = tr.x, y = tr.y, w = tr.w, h = tr.h;
@@ -18217,6 +18232,9 @@ class WorldObjectEngine {
                     pushTri([cx, yTop, cz], t1, t0, [tcU, tcV], [u1, v1], [u0, v0], Math.min(1, r * 1.08), Math.min(1, g * 1.08), Math.min(1, b * 1.08), alpha);
                 }
             }
+        };
+        const rawCone = (cxPx, cyPx, rBotPx, yBot, yTop, segs, col, matId = 9, alpha = 1.0) => {
+            rawCyl(cxPx, cyPx, rBotPx, 0.4, yBot, yTop, segs, col, matId, false, alpha);
         };
         const cyl = (cxPx, cyPx, rBotPx, rTopPx, yBot, yTop, segs, col, matId = 9, capTop = true, alpha = 1.0) => {
             const pt = trPt(cxPx, cyPx);

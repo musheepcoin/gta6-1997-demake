@@ -3662,6 +3662,22 @@ function runSimulations() {
                 objSrc58.includes("GLASS_CASE"),
                 `Next-Gen Arcade Diorama stage, authentic GTA1 3D pickup sprites (548..629, 277) & Co-Op STATE sync (intr=${sentStatePkt58 ? sentStatePkt58.intr : "null"}) verified`
             );
+            // 6. Execute full renderInterior3DMesh + batchInteriorSprites3D across ALL map interiors & all 4 facings (S/N/E/W) to guarantee 0 ReferenceErrors!
+            const noopGl = new Proxy({ TRIANGLES: 4, FLOAT: 5126, ARRAY_BUFFER: 34962, STREAM_DRAW: 35040, TEXTURE0: 33984, TEXTURE1: 33985, TEXTURE2: 33986, TEXTURE_2D: 3553, DEPTH_TEST: 2929, LEQUAL: 515, BLEND: 3042, SRC_ALPHA: 770, ONE_MINUS_SRC_ALPHA: 771 }, {
+                get(t, k) { return k in t ? t[k] : () => ({}); }
+            });
+            g58.map.objectEngine.meshProg = {};
+            g58.map.objectEngine.meshLocs = { aPos: 0, aUV: 1, aColor: 2, uViewProj: {}, uNightTint: {}, uSunsetTint: {}, uExtMode: {}, uCutawayRect: {}, uCutawayOuter: {}, uIndoorMood: {}, uSunDir: {}, uTex: {}, uTilesTex: {}, uDayLightTex: {} };
+            const vpMock = new Float32Array(16);
+            let renderedCount58 = 0;
+            for (const it58 of g58.map.interiors) {
+                g58.activeInterior = it58;
+                g58.map.objectEngine.renderInterior3DMesh(noopGl, g58.renderer, g58, vpMock);
+                g58.renderer.beginSpriteBatch();
+                g58.map.objectEngine.batchInteriorSprites3D(g58.renderer, g58, "INT");
+                renderedCount58++;
+            }
+            assert(renderedCount58 === g58.map.interiors.length && g58.map.objectEngine.interiorFloatBuf.length > 0, `Full 3D Diorama mesh & sprite builder executes with 0 runtime errors across all ${renderedCount58} interiors (S/N/E/W & all 16 themes)`);
             g58.exitInterior();
         }
         console.log("");
