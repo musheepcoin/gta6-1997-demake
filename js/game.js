@@ -1655,22 +1655,13 @@ class LeonidaGame {
             this.renderer._refreshStartLoadUI();
         }
 
-        // Boot YouTube audio stream ONLY when the player enters Vice City (or on mobile touch after window.load)
-        // so the browser tab loading spinner / window.onload finishes immediately on the entrance screen with zero third-party iframe hang!
-        if (this.renderer && this.renderer.isMobileInit) {
-            const warmAfterLoad = () => {
-                setTimeout(() => {
-                    if (this.ytMusicEnabled && typeof this._ensureYtIframeBooted === "function") {
-                        this._ensureYtIframeBooted();
-                    }
-                }, 1500);
-            };
-            if (typeof document !== "undefined" && document.readyState === "complete") {
-                warmAfterLoad();
-            } else if (typeof window !== "undefined") {
-                window.addEventListener("load", warmAfterLoad, { once: true });
+        // Pre-warm official Nl7r0rL38nU YouTube soundtrack right after 100% 3D world compilation finishes (~0.6s)
+        // so entrance assets get 100% priority first AND Nl7r0rL38nU is warm & ready when clicking Play!
+        setTimeout(() => {
+            if (this.ytMusicEnabled && typeof this._ensureYtIframeBooted === "function") {
+                this._ensureYtIframeBooted();
             }
-        }
+        }, 120);
 
     }
 
@@ -3858,7 +3849,23 @@ class LeonidaGame {
 
 
 
-        const handleYtError = (_errCode) => {
+        const handleYtError = (errCode) => {
+            // NEVER switch away from primary Nl7r0rL38nU unless YouTube explicitly reports an unplayable embed error (100/101/150/153, e.g. on raw 127.0.0.1 IP)!
+            const numericErr = Number(errCode);
+            if (![100, 101, 150, 153].includes(numericErr)) {
+                return;
+            }
+            const isLocalRawIp = typeof window !== "undefined" && window.location && /^(127\.0\.0\.1|localhost)$/i.test(window.location.hostname || "");
+            if (!isLocalRawIp && this.ytCurrentVideoId === "Nl7r0rL38nU" && (this._nl7RetryCount || 0) < 2) {
+                this._nl7RetryCount = (this._nl7RetryCount || 0) + 1;
+                if (this.ytMusicEnabled) {
+                    setTimeout(() => {
+                        this.sendYouTubeCommand("loadVideoById", ["Nl7r0rL38nU", this.ytSeekOffset || 0]);
+                        this.sendYouTubeCommand("playVideo", []);
+                    }, 400);
+                }
+                return;
+            }
             this.ytActuallyPlaying = false;
             this._ytBuffering = false;
             this._ytUnmutedAfterPlay = false;
@@ -4050,7 +4057,7 @@ class LeonidaGame {
 
                 setTimeout(() => subscribeYtEvents(), 200);
 
-                setTimeout(() => tryAutoStart(false), 600);
+                setTimeout(() => tryAutoStart(Boolean(this._ytGestureUnlocked)), 500);
 
             });
 
@@ -4063,7 +4070,7 @@ class LeonidaGame {
         // only touchend/pointerup/click do! So pointerdown/touchstart only pre-warm WebAudio/iframe without consuming _lastYtKickMs!
         const prewarmAudio = () => {
             if (this.audio) this.audio.resume();
-            if (this.ytMusicEnabled && this._hasEnteredModal && this._ensureYtIframeBooted) {
+            if (this.ytMusicEnabled && (this.worldReady || this._hasEnteredModal) && this._ensureYtIframeBooted) {
                 this._ensureYtIframeBooted();
             }
         };
@@ -4075,7 +4082,7 @@ class LeonidaGame {
             if (!this.ytMusicEnabled) return;
 
             this._ytGestureUnlocked = true;
-            if (!this._hasEnteredModal) return;
+            if (!this.worldReady && !this._hasEnteredModal) return;
 
             const nowMs = performance.now();
 
@@ -4144,7 +4151,7 @@ class LeonidaGame {
 
         setInterval(() => {
 
-            if (this.ytMusicEnabled && !document.hidden && this._hasEnteredModal) {
+            if (this.ytMusicEnabled && !document.hidden && (this.worldReady || this._hasEnteredModal)) {
 
                 if (this.audio && this.audio.ctx && this.audio.ctx.state !== "running") {
 
@@ -4158,13 +4165,8 @@ class LeonidaGame {
 
                 if (!this.ytActuallyPlaying && !this._ytBuffering) {
 
-                    this._ytStallChecks = (this._ytStallChecks || 0) + 1;
-                    if (this.started && this._ytStallChecks >= 2) {
-                        this._ytStallChecks = 0;
-                        handleYtError("stall");
-                    } else {
-                        tryAutoStart(Boolean(this._ytGestureUnlocked));
-                    }
+                    // Never switch away from Nl7r0rL38nU on a watchdog stall — gently re-trigger playback on the primary soundtrack!
+                    tryAutoStart(Boolean(this._ytGestureUnlocked));
 
                 }
 
