@@ -4268,7 +4268,7 @@ function runSimulations() {
             `Archetype 1C (911 Plate Inspector): camera=${hadCamera}, 911Reports=${g61.director.emergentStats.inspector911Reports}, wanted=${g61.wantedLevel}★, reboarded=${vInsp.driver === "AI_TRAFFIC"}`
         );
 
-        // 2. Stuck Horn on Steering Wheel (`stuckHornTimer`)
+        // 2. Stuck Horn on Steering Wheel (`stuckHornTimer`) — Verify works when triggered AND strictly rare (~9%, 0% on rear-end, 45s cooldown!)
         g61.vehicles.length = 0; g61.peds.length = 0; g61.wantedLevel = 0;
         resetPlayerAndCar();
         pCar.x = rx; pCar.y = ry; pCar.angle = -Math.PI * 0.5; pCar.vx = 0; pCar.vy = -260; pCar.speed = 260;
@@ -4277,8 +4277,40 @@ function runSimulations() {
         vHorn.driver = "AI_TRAFFIC"; vHorn._forceEmergentArchetype = "STUCK_HORN";
         g61.vehicles.push(pCar, vHorn);
         step61(0.20);
-        const hornStuckActive = (vHorn.stuckHornTimer || 0) > 2.5 && vHorn.aiState === "STUCK_HORN" && vHorn.aiTurnSignal === 2;
-        assert(hornStuckActive && g61.director.emergentStats.stuckHorns >= 1, `Mechanic 2 (Stuck Horn): active=${hornStuckActive}, timer=${(vHorn.stuckHornTimer || 0).toFixed(2)}s`);
+        const hornStuckActive = (vHorn.stuckHornTimer || 0) > 2.4 && vHorn.aiState === "STUCK_HORN" && vHorn.aiTurnSignal === 2;
+        let rearEndHorns = 0;
+        let frontalUnforcedHorns = 0;
+        let blockedByCooldownOk = true;
+        for (let hk = 0; hk < 40; hk++) {
+            g61.director._emergentCrashCd = 0;
+            g61.director._stuckHornGlobalCd = 0;
+            const rearTarget = sb61.makeVeh(`em61_rear_${hk}`, "REGAL_SEDAN", rx, ry - 50, -Math.PI * 0.5); // Same dir -> hit from behind!
+            rearTarget.driver = "AI_TRAFFIC";
+            pCar.x = rx; pCar.y = ry; pCar.vx = 0; pCar.vy = -280;
+            g61.director.onEmergentCollision(pCar, rearTarget, 280);
+            if ((rearTarget.stuckHornTimer || 0) > 0) rearEndHorns++;
+        }
+        for (let hk = 0; hk < 100; hk++) {
+            g61.director._emergentCrashCd = 0;
+            g61.director._stuckHornGlobalCd = 0;
+            const frontTarget = sb61.makeVeh(`em61_front_${hk}`, "REGAL_SEDAN", rx, ry - 50, Math.PI * 0.5); // Opposing -> frontal hit!
+            frontTarget.driver = "AI_TRAFFIC";
+            pCar.x = rx; pCar.y = ry; pCar.vx = 0; pCar.vy = -280;
+            g61.director.onEmergentCollision(pCar, frontTarget, 280);
+            if ((frontTarget.stuckHornTimer || 0) > 0) {
+                frontalUnforcedHorns++;
+                // Immediately verify 45s cooldown blocks a 2nd stuck horn!
+                g61.director._emergentCrashCd = 0;
+                const secondTarget = sb61.makeVeh(`em61_cd_${hk}`, "REGAL_SEDAN", rx, ry - 50, Math.PI * 0.5);
+                secondTarget.driver = "AI_TRAFFIC";
+                g61.director.onEmergentCollision(pCar, secondTarget, 310);
+                if ((secondTarget.stuckHornTimer || 0) > 0) blockedByCooldownOk = false;
+            }
+        }
+        assert(
+            hornStuckActive && rearEndHorns === 0 && frontalUnforcedHorns >= 2 && frontalUnforcedHorns <= 18 && blockedByCooldownOk,
+            `Mechanic 2 (Stuck Horn): active=${hornStuckActive}, rearEnd=0/${rearEndHorns}, frontalRarity=${frontalUnforcedHorns}/100 (~9%), 45sCooldownGuard=${blockedByCooldownOk}`
+        );
 
         // 3 & 4. Parked Exotic Car Security Alarm + Furious Shop Owner + @LeonidaClips Chaos Bystander (+ <52px danger abort!)
         g61.vehicles.length = 0; g61.peds.length = 0; g61.director._chaosFilmCd = 0;

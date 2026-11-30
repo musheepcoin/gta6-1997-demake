@@ -123,6 +123,7 @@ class ViceWorldDirector {
         this._carBoostCd = 0;
         this._aiArgueCd = 0;
         this._emergentCrashCd = 0;
+        this._stuckHornGlobalCd = 0;
         this._chaosFilmCd = 0;
         this.alarmEquippedSpecs = new Set([
             "VICE_CHEETAH", "BANSHEE_GT", "STINGER_CABRIO", "PENETRATOR_GT",
@@ -2809,13 +2810,19 @@ class ViceWorldDirector {
             const playerMoving = Math.hypot(playerVeh.vx || 0, playerVeh.vy || 0) >= 42;
             if (!forced && !playerMoving) return;
 
-            // Mechanic 2: Stuck Horn on Steering Wheel after violent crash (`inwardImpact >= 175`)
-            if (forced === "STUCK_HORN" || (!forced && inwardImpact >= 175 && (this._emergentCrashCd || 0) <= 0 && this.nextEmergentRand() < 0.34)) {
-                aiVeh.stuckHornTimer = 3.8 + this.nextEmergentRand() * 1.1;
+            // Mechanic 2: RARE Stuck Horn on Steering Wheel — ONLY on violent FRONTAL AI impact (`>= 235`), ~9% roll, & 45s global anti-spam cooldown!
+            // Physically, rear-ending an AI car pushes the driver back into the headrest (0% horn); only a frontal hit throws them onto the wheel!
+            const hitAiFront = ((playerVeh.x - aiVeh.x) * Math.cos(aiVeh.angle || 0) + (playerVeh.y - aiVeh.y) * Math.sin(aiVeh.angle || 0)) > 6;
+            if (
+                forced === "STUCK_HORN" ||
+                (!forced && hitAiFront && inwardImpact >= 235 && (this._stuckHornGlobalCd || 0) <= 0 && (this._emergentCrashCd || 0) <= 0 && this.nextEmergentRand() < 0.09)
+            ) {
+                aiVeh.stuckHornTimer = 2.85 + this.nextEmergentRand() * 0.65;
                 aiVeh._stuckHornPulseAccum = 0;
                 aiVeh.aiTurnSignal = 2;
-                aiVeh._emergentReactCd = 15.0;
-                this._emergentCrashCd = 2.0;
+                aiVeh._emergentReactCd = 20.0;
+                this._emergentCrashCd = 6.5;
+                this._stuckHornGlobalCd = 45.0;
                 this.emergentStats.stuckHorns++;
                 if (g.audio && typeof g.audio.playStuckHornPulse === "function") {
                     g.audio.playStuckHornPulse(aiVeh.specKey);
@@ -2826,8 +2833,8 @@ class ViceWorldDirector {
                 return;
             }
 
-            // Mechanic 1: 3 Distinct Crash-Reaction Driver Archetypes
-            if (forced || (inwardImpact >= 74 && (this._emergentCrashCd || 0) <= 0 && this.nextEmergentRand() < 0.46)) {
+            // Mechanic 1: 3 Distinct Crash-Reaction Driver Archetypes (6.5s global cooldown so weaving traffic never spams!)
+            if (forced || (inwardImpact >= 85 && (this._emergentCrashCd || 0) <= 0 && this.nextEmergentRand() < 0.32)) {
                 const r = this.nextEmergentRand();
                 let arch = forced;
                 if (!arch) {
@@ -2840,8 +2847,8 @@ class ViceWorldDirector {
                     aiVeh.aiClumsyReverseTimer = 1.65;
                     aiVeh._clumsySteerBias = (this.nextEmergentRand() < 0.5 ? -0.45 : 0.45);
                     aiVeh.aiTurnSignal = 2;
-                    aiVeh._emergentReactCd = 12.0;
-                    this._emergentCrashCd = 1.8;
+                    aiVeh._emergentReactCd = 15.0;
+                    this._emergentCrashCd = 6.5;
                     this.emergentStats.clumsyReversers++;
                     if (typeof g.addFloatingText === "function") {
                         g.addFloatingText(aiVeh.x, aiVeh.y - 24, "😱 PANIC REVERSE!", "#fde047");
@@ -3156,6 +3163,7 @@ class ViceWorldDirector {
         const p = g.player;
 
         if (this._emergentCrashCd > 0) this._emergentCrashCd = Math.max(0, this._emergentCrashCd - dt);
+        if (this._stuckHornGlobalCd > 0) this._stuckHornGlobalCd = Math.max(0, this._stuckHornGlobalCd - dt);
         if (this._carBoostCd > 0) this._carBoostCd = Math.max(0, this._carBoostCd - dt);
         if (this._aiArgueCd > 0) this._aiArgueCd = Math.max(0, this._aiArgueCd - dt);
 

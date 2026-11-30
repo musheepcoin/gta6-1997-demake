@@ -1838,8 +1838,8 @@ class RetroAudioEngine {
         const vehClass = this.getVehicleAudioClass(specKey);
         const f1 = vehClass === "TRUCK" ? 233.08 : (vehClass === "SUPER" ? 440.0 : 349.23);
         const f2 = vehClass === "TRUCK" ? 293.66 : (vehClass === "SUPER" ? 554.37 : 436.0);
-        this.playBeep(f1, 0.36, "sawtooth", 0.052);
-        this.playBeep(f2, 0.36, "sawtooth", 0.046);
+        this.playBeep(f1, 0.32, "sawtooth", 0.036);
+        this.playBeep(f2, 0.32, "sawtooth", 0.031);
     }
 
     playCarAlarmPulse(_specKey = null) {
