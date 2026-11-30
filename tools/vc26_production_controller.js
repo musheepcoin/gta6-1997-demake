@@ -3781,25 +3781,55 @@ function runSimulations() {
             `Pressing [F] next to a laid-down motorcycle picks it back upright and mounts cleanly (inVehicle=${g59.player.inVehicle === playerBike}, laidDown=${playerBike.laidDown})`
         );
 
-        // 3. Player riding SUPERBIKE head-on into solid 3D Building Wall -> violent ejection with ZERO building wall clipping!
+        // 3. Player riding SUPERBIKE: oblique wall brush triggers handlebar wobble without ejection,
+        //    whereas full-throttle head-on slam into a verified solid z=2 3D Building Wall violently ejects rider with ZERO wall clipping!
         let wallBx = -1, wallBy = 250;
-        for (let c = 442; c >= 420; c--) {
-            if (g59.map.surfaceGround[wallBy * 512 + c] === 4) { wallBx = c; break; }
+        for (let r = 210; r <= 290 && wallBx < 0; r++) {
+            for (let c = 440; c >= 390; c--) {
+                const blkSolid = g59.map.getBlockInfo(c, r, 2);
+                if (!blkSolid || blkSolid.groundType !== 5 || blkSolid.slopeType !== 0) continue;
+                const hitInside = g59.map.resolveCircleBuildingCollision((c + 0.85) * 64, (r + 0.5) * 64, 12, 2.0, false, false).hit;
+                const clearNear = !g59.map.resolveCircleBuildingCollision((c + 1.45) * 64, (r + 0.5) * 64, 14, 2.0, false, false).hit;
+                const clearFar = !g59.map.resolveCircleBuildingCollision((c + 1.85) * 64, (r + 0.5) * 64, 14, 2.0, false, false).hit;
+                const clearNorth = !g59.map.resolveCircleBuildingCollision((c + 1.35) * 64, (r - 0.3) * 64, 14, 2.0, false, false).hit;
+                if (hitInside && clearNear && clearFar && clearNorth) {
+                    wallBx = c;
+                    wallBy = r;
+                    break;
+                }
+            }
         }
+        assert(wallBx > 0, `Located verified solid z=2 building facade with obstacle-free approach at (${wallBx}, ${wallBy})`);
         if (wallBx > 0) {
-            const wallSuper = sb59.makeVeh("moto_test_wall_sb", "SUPERBIKE", (wallBx + 1.35) * 64, (wallBy + 0.5) * 64, Math.PI);
+            const wallSuper = sb59.makeVeh("moto_test_wall_sb", "SUPERBIKE", (wallBx + 1.28) * 64, (wallBy + 0.5) * 64, -Math.PI * 0.5 - 0.28);
             wallSuper.driver = "PLAYER";
-            wallSuper.vx = -360;
-            wallSuper.vy = 0;
-            wallSuper.speed = 360;
+            wallSuper.vx = Math.cos(wallSuper.angle) * 165;
+            wallSuper.vy = Math.sin(wallSuper.angle) * 165;
+            wallSuper.speed = 165;
             g59.vehicles.length = 0;
             g59.vehicles.push(wallSuper);
+            g59.player.dead = false;
+            g59.player.hp = 100;
+            g59.player.armor = 50;
             g59.player.inVehicle = wallSuper;
             g59.player.seatIndex = 0;
             g59.player.ragdollTimer = 0;
             g59.player.stunnedTimer = 0;
             g59.input.left = false; g59.input.right = false; g59.input.up = true;
-            step59(0.18);
+            step59(0.14);
+            assert(
+                g59.player.inVehicle === wallSuper && (wallSuper.wobbleTimer || 0) > 0,
+                `Oblique low-angle motorcycle wall scrape triggers handlebar tank-slapper wobble (${(wallSuper.wobbleTimer || 0).toFixed(2)}s) without unfair ejection`
+            );
+
+            // Immediately slam head-on (even while crashCooldown from the oblique scrape is still active!)
+            wallSuper.x = (wallBx + 1.55) * 64;
+            wallSuper.y = (wallBy + 0.5) * 64;
+            wallSuper.angle = Math.PI;
+            wallSuper.vx = -365;
+            wallSuper.vy = 0;
+            wallSuper.speed = 365;
+            step59(0.20);
             g59.input.up = false;
             const ejectedWall = g59.player.inVehicle === null && wallSuper.laidDown === true;
             step59(0.65);

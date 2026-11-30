@@ -7286,7 +7286,70 @@ class LeonidaGame {
                 exitAnimTimer: 0.32
 
             }));
+
+            this.addFloatingText(doorX, doorY - 22, "🤬 ROAD RAGE!", "#ef4444");
+
+            return;
+
         }
+
+
+
+        // CARJACK: Civilian or Emergency driver is yanked out onto the asphalt (plays GTA 1 fall/stunned frames 38..41, then flees or fights back if aggressive!)
+
+        const fleeAngle = Math.atan2(doorY - this.player.y, doorX - this.player.x);
+
+        const isFiremanDriver = vehicle.specKey === "FIRE_TRUCK";
+
+        const isMedicDriver = vehicle.specKey === "MEDIC_AMBULANCE";
+
+        const fightsBack = Boolean(!isFiremanDriver && !isMedicDriver && vehicle.aiAggressive && Math.random() < 0.45);
+
+        const driverSpriteType = isFiremanDriver
+            ? "g2_fireman"
+            : (isMedicDriver ? "g2_medic" : (fightsBack ? "gang" : "civ1"));
+
+        const ejectedDriver = new Pedestrian({
+
+            x: doorX,
+
+            y: doorY,
+
+            z: vz,
+
+            angle: fleeAngle,
+
+            baseWalkSpeed: 24,
+
+            speed: fightsBack ? 86 : 24,
+
+            kind: fightsBack ? "HOSTILE" : "CIVILIAN",
+
+            g24Type: driverSpriteType,
+
+            g2Remapped: isFiremanDriver || isMedicDriver,
+
+            shirtColor: isFiremanDriver ? "#eab308" : (isMedicDriver ? "#38bdf8" : "#f43f5e"),
+
+            hp: isFiremanDriver ? 75 : 45,
+
+            dead: false,
+
+            stunnedTimer: 0.85,
+
+            panicTimer: fightsBack ? 0 : 6.5,
+
+            turnSeed: Math.floor(Math.random() * 16) + 1
+
+        });
+        this.peds.push(ejectedDriver);
+
+        if (isFiremanDriver) {
+            this.addFloatingText(doorX, doorY - 22, "🚒 VCFD FIREFIGHTER YANKED OUT!", "#f97316");
+        } else if (isMedicDriver) {
+            this.addFloatingText(doorX, doorY - 22, "🚑 PARAMEDIC YANKED OUT!", "#38bdf8");
+        }
+        return ejectedDriver;
 
     }
 
@@ -7481,7 +7544,7 @@ class LeonidaGame {
 
             const byPlayerCar = Boolean(strikerVeh && strikerVeh.driver === "PLAYER");
             const isHeavyStriker = Boolean(strikerVeh && (strikerVeh.crushesCars || (strikerVeh.w || 60) >= 82));
-            const isLethalHit = !isMicro && (impactSpeed >= 182 || (isHeavyStriker && impactSpeed >= 130));
+            const isLethalHit = !isMicro && (impactSpeed >= 155 || (isHeavyStriker && impactSpeed >= 120));
 
             const ejectedPed = new Pedestrian({
                 x: spawnX,
@@ -7503,7 +7566,7 @@ class LeonidaGame {
                 stunnedTimer: 1.85
             });
             ejectedPed.fromBike = true;
-            ejectedPed.ragdollTimer = 0.58 + Math.min(0.42, impactSpeed / 500);
+            ejectedPed.ragdollTimer = 0.52 + Math.min(0.28, impactSpeed / 720);
             ejectedPed.ragdollMaxTimer = ejectedPed.ragdollTimer;
             ejectedPed.ragdollVx = Math.cos(riderAng) * riderLaunchSpd;
             ejectedPed.ragdollVy = Math.sin(riderAng) * riderLaunchSpd;
@@ -7532,72 +7595,6 @@ class LeonidaGame {
             }
         }
         return true;
-    }
-
-            this.addFloatingText(doorX, doorY - 22, "🤬 ROAD RAGE!", "#ef4444");
-
-            return;
-
-        }
-
-
-
-        // CARJACK: Civilian or Emergency driver is yanked out onto the asphalt (plays GTA 1 fall/stunned frames 38..41, then flees or fights back if aggressive!)
-
-        const fleeAngle = Math.atan2(doorY - this.player.y, doorX - this.player.x);
-
-        const isFiremanDriver = vehicle.specKey === "FIRE_TRUCK";
-
-        const isMedicDriver = vehicle.specKey === "MEDIC_AMBULANCE";
-
-        const fightsBack = Boolean(!isFiremanDriver && !isMedicDriver && vehicle.aiAggressive && Math.random() < 0.45);
-
-        const driverSpriteType = isFiremanDriver
-            ? "g2_fireman"
-            : (isMedicDriver ? "g2_medic" : (fightsBack ? "gang" : "civ1"));
-
-        const ejectedDriver = new Pedestrian({
-
-            x: doorX,
-
-            y: doorY,
-
-            z: vz,
-
-            angle: fleeAngle,
-
-            baseWalkSpeed: 24,
-
-            speed: fightsBack ? 86 : 24,
-
-            kind: fightsBack ? "HOSTILE" : "CIVILIAN",
-
-            g24Type: driverSpriteType,
-
-            g2Remapped: isFiremanDriver || isMedicDriver,
-
-            shirtColor: isFiremanDriver ? "#eab308" : (isMedicDriver ? "#38bdf8" : "#f43f5e"),
-
-            hp: isFiremanDriver ? 75 : 45,
-
-            dead: false,
-
-            stunnedTimer: 0.85,
-
-            panicTimer: fightsBack ? 0 : 6.5,
-
-            turnSeed: Math.floor(Math.random() * 16) + 1
-
-        });
-        this.peds.push(ejectedDriver);
-
-        if (isFiremanDriver) {
-            this.addFloatingText(doorX, doorY - 22, "🚒 VCFD FIREFIGHTER YANKED OUT!", "#f97316");
-        } else if (isMedicDriver) {
-            this.addFloatingText(doorX, doorY - 22, "🚑 PARAMEDIC YANKED OUT!", "#38bdf8");
-        }
-        return ejectedDriver;
-
     }
 
     // Called when a city bus / tour coach has pulled over at the curb: nearby calm pedestrians on the sidewalk side

@@ -5938,38 +5938,39 @@ class Vehicle {
                     this.aiReverseTimer = 0.85;
                     this.aiReverseSteer = Math.random() < 0.5 ? 0.9 : -0.9;
                 }
-                if (impact > 92 && (this.crashCooldown || 0) <= 0) {
+                const stuntShield = ((this.stuntAirTimer || 0) > 0 || (this._stuntLandingGrace || 0) > 0) ? 0.25 : 1.0;
+                const isMotoPlayerWall = Boolean(
+                    this.isMotorcycle &&
+                    !this.waterOnly &&
+                    this.driver === "PLAYER" &&
+                    stuntShield >= 0.99 &&
+                    game &&
+                    typeof game.triggerMotorcycleWipeout === "function"
+                );
+                const isMicroWall = (this.specKey === "BMX_BIKE" || this.specKey === "E_SCOOTER");
+                const wallEjectMin = isMicroWall ? 158 : 182;
+                const effWallImpact = impact * (0.30 + 0.70 * headOnRatio);
+                const shouldWallEject = isMotoPlayerWall && impact >= wallEjectMin && headOnRatio >= 0.52 && effWallImpact >= (isMicroWall ? 128 : 148);
+
+                if (shouldWallEject || (impact > 92 && (this.crashCooldown || 0) <= 0)) {
                     this.crashCooldown = 0.45;
-                    const stuntShield = ((this.stuntAirTimer || 0) > 0 || (this._stuntLandingGrace || 0) > 0) ? 0.25 : 1.0;
                     const dmgScale = (0.35 + 0.65 * headOnRatio) * stuntShield;
                     this.receiveImpactDamage(Math.max(4.6, (impact - 80) * (this.driver === "PLAYER" ? 0.095 : 0.068) * dmgScale), hitX, hitY, false, game);
 
                     // Realistic High-Speed Motorcycle-vs-Solid-Wall Handlebar Ejection (vs. oblique wall-scrape handlebar wobble)!
-                    if (
-                        this.isMotorcycle &&
-                        !this.waterOnly &&
-                        this.driver === "PLAYER" &&
-                        stuntShield >= 0.99 &&
-                        game &&
-                        typeof game.triggerMotorcycleWipeout === "function"
-                    ) {
-                        const isMicroWall = (this.specKey === "BMX_BIKE" || this.specKey === "E_SCOOTER");
-                        const wallEjectMin = isMicroWall ? 162 : 188;
-                        const effWallImpact = impact * (0.30 + 0.70 * headOnRatio);
-                        if (impact >= wallEjectMin && headOnRatio >= 0.56 && effWallImpact >= (isMicroWall ? 132 : 154)) {
-                            const wallNx = pushLen > 0.01 ? (pushDx / pushLen) : -Math.cos(this.angle);
-                            const wallNy = pushLen > 0.01 ? (pushDy / pushLen) : -Math.sin(this.angle);
-                            // Rebound + tangential glance along the wall face so the thrown rider skids down the sidewalk/road instead of into solid masonry!
-                            const tanSign = ((-wallNy * Math.cos(this.angle) + wallNx * Math.sin(this.angle)) >= 0) ? 1 : -1;
-                            const ejectDirX = wallNx * 0.58 - wallNy * tanSign * 0.81;
-                            const ejectDirY = wallNy * 0.58 + wallNx * tanSign * 0.81;
-                            game.triggerMotorcycleWipeout(this, null, effWallImpact, hitX, hitY, ejectDirX, ejectDirY, "WALL");
-                        } else {
-                            this.wobbleTimer = 0.42;
-                            if (!isMicroWall) game.spawnParticle(hitX, hitY, "SPARK");
-                            if (game.audio && typeof game.audio.playMotorcycleWipeout === "function") {
-                                game.audio.playMotorcycleWipeout(Math.min(0.85, (impact - 75) / 160), isMicroWall);
-                            }
+                    if (shouldWallEject) {
+                        const wallNx = pushLen > 0.01 ? (pushDx / pushLen) : -Math.cos(this.angle);
+                        const wallNy = pushLen > 0.01 ? (pushDy / pushLen) : -Math.sin(this.angle);
+                        // Rebound + tangential glance along the wall face so the thrown rider skids down the sidewalk/road instead of into solid masonry!
+                        const tanSign = ((-wallNy * Math.cos(this.angle) + wallNx * Math.sin(this.angle)) >= 0) ? 1 : -1;
+                        const ejectDirX = wallNx * 0.58 - wallNy * tanSign * 0.81;
+                        const ejectDirY = wallNy * 0.58 + wallNx * tanSign * 0.81;
+                        game.triggerMotorcycleWipeout(this, null, effWallImpact, hitX, hitY, ejectDirX, ejectDirY, "WALL");
+                    } else if (isMotoPlayerWall) {
+                        this.wobbleTimer = 0.42;
+                        if (!isMicroWall) game.spawnParticle(hitX, hitY, "SPARK");
+                        if (game.audio && typeof game.audio.playMotorcycleWipeout === "function") {
+                            game.audio.playMotorcycleWipeout(Math.min(0.85, (impact - 75) / 160), isMicroWall);
                         }
                     } else if (this.driver === "PLAYER") {
                         if (this.specKey !== "BMX_BIKE") {
