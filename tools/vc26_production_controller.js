@@ -3928,6 +3928,33 @@ function runSimulations() {
             noPrematureFire && burningNow && blockedRemountOnFire && termBike.destroyed === true,
             `Tier 4 Heavy-Truck Ram: 0 premature fire on healthy bike (${noPrematureFire}), terminal fire blocks [F] remount (${blockedRemountOnFire}) & explodes cleanly (${termBike.destroyed})`
         );
+
+        // 5. Verify 180 kg Motorcycle Impact & 14L Motorcycle Explosion NEVER Displace or Spin a 2,000 kg Parked Car!
+        g59.vehicles.length = 0;
+        g59.peds.length = 0;
+        const plantedCar = sb59.makeVeh("planted_sedan_test", "REGAL_SEDAN", roadX, roadY - 56, 0);
+        plantedCar.driver = null; plantedCar.vx = 0; plantedCar.vy = 0; plantedCar.speed = 0;
+        const origCarX = plantedCar.x, origCarY = plantedCar.y, origCarAng = plantedCar.angle;
+        const ramBike = sb59.makeVeh("ram_superbike_test", "SUPERBIKE", roadX, roadY, -Math.PI * 0.5);
+        ramBike.driver = "PLAYER"; ramBike.vx = 0; ramBike.vy = -410; ramBike.speed = 410;
+        g59.player.inVehicle = ramBike; g59.player.seatIndex = 0;
+        g59.player.hp = 100; g59.player.armor = 100;
+        g59.vehicles.push(plantedCar, ramBike);
+        step59(0.25);
+        const impactCarShift = Math.hypot(plantedCar.x - origCarX, plantedCar.y - origCarY);
+        const impactCarSpin = Math.abs(plantedCar.angle - origCarAng);
+
+        // Now explode a motorcycle 42 px next to `plantedCar` -> car must stay 100% motionless (0 px shift, 0 blast kick)!
+        g59.player.inVehicle = null; g59.player.x = roadX + 260;
+        const bombBike = sb59.makeVeh("explode_moto_test", "HARLEY_BIKE", plantedCar.x + 42, plantedCar.y, 0);
+        g59.vehicles.push(bombBike);
+        g59.explodeVehicle(bombBike, false);
+        const blastCarSpd = Math.hypot(plantedCar.vx || 0, plantedCar.vy || 0);
+        const blastCarShift = Math.hypot(plantedCar.x - origCarX, plantedCar.y - origCarY);
+        assert(
+            impactCarShift < 0.05 && impactCarSpin < 0.001 && blastCarSpd === 0 && blastCarShift < 0.05,
+            `180 kg Bike crash & 14L Bike explosion leave 2,000 kg parked car 100% planted (impactShift=${impactCarShift.toFixed(2)}px, spin=${impactCarSpin.toFixed(4)}rad, blastKick=${blastCarSpd.toFixed(2)}px/s)`
+        );
         console.log("");
     }
 

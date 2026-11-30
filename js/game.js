@@ -7465,22 +7465,34 @@ class LeonidaGame {
         }
 
         const strikerSpd = strikerVeh ? Math.hypot(strikerVeh.vx || 0, strikerVeh.vy || 0) : 0;
+        const bikeHitSolidFourWheeler = Boolean(strikerVeh && !strikerVeh.isMotorcycle && strikerSpd < impactSpeed * 0.65);
         let slideKick;
-        if (tier === 2) {
-            // Gentle tip-over / short drop right next to the collision point (pushed clear of striker bumper!)
-            slideKick = Math.min(135, Math.max(42, impactSpeed * 0.48, strikerSpd * 0.62));
-        } else if (tier === 3) {
-            // Measured lowside slide (pushed ahead of faster 4-wheeler bumper so car plows cleanly without double-bumping!)
-            slideKick = reason === "WALL"
-                ? Math.min(155, Math.max(85, impactSpeed * 0.42))
-                : Math.min(285, Math.max(120, impactSpeed * 0.76, strikerSpd * 0.88));
+        let bikeSlideAng;
+        if (bikeHitSolidFourWheeler) {
+            // A ~180 kg bike slamming into a parked/slow ~2,000 kg car CANNOT plow through the car!
+            // The rider catapults forward over the hood (`ldx, ldy` below), while the motorcycle frame rebounds/skids away off the bumper!
+            const awayDx = bike.x - strikerVeh.x;
+            const awayDy = bike.y - strikerVeh.y;
+            const awayBaseAng = Math.hypot(awayDx, awayDy) > 0.5 ? Math.atan2(awayDy, awayDx) : (Math.atan2(ldy, ldx) + Math.PI);
+            bikeSlideAng = awayBaseAng + fallSide * 0.62;
+            slideKick = Math.min(110, Math.max(38, impactSpeed * 0.28));
         } else {
-            // Tier 4 violent high-speed slide
-            slideKick = reason === "WALL"
-                ? Math.min(245, Math.max(135, impactSpeed * 0.52))
-                : Math.min(365, Math.max(195, impactSpeed * 0.92, strikerSpd * 0.94));
+            if (tier === 2) {
+                // Gentle tip-over / short drop right next to the collision point (pushed clear of striker bumper!)
+                slideKick = Math.min(135, Math.max(42, impactSpeed * 0.48, strikerSpd * 0.62));
+            } else if (tier === 3) {
+                // Measured lowside slide (pushed ahead of faster 4-wheeler bumper so car plows cleanly without double-bumping!)
+                slideKick = reason === "WALL"
+                    ? Math.min(155, Math.max(85, impactSpeed * 0.42))
+                    : Math.min(285, Math.max(120, impactSpeed * 0.76, strikerSpd * 0.88));
+            } else {
+                // Tier 4 violent high-speed slide
+                slideKick = reason === "WALL"
+                    ? Math.min(245, Math.max(135, impactSpeed * 0.52))
+                    : Math.min(365, Math.max(195, impactSpeed * 0.92, strikerSpd * 0.94));
+            }
+            bikeSlideAng = Math.atan2(ldy, ldx) + fallSide * (tier >= 4 ? 0.28 : (tier === 2 ? 0.10 : 0.20));
         }
-        const bikeSlideAng = Math.atan2(ldy, ldx) + fallSide * (tier >= 4 ? 0.28 : (tier === 2 ? 0.10 : 0.20));
         bike.vx = Math.cos(bikeSlideAng) * slideKick;
         bike.vy = Math.sin(bikeSlideAng) * slideKick;
         bike.speed = slideKick;
@@ -7646,14 +7658,14 @@ class LeonidaGame {
             const bikerType = isCopRider ? "police" : ((isMicro ? pedalPool : motoPool)[idHash % 6]);
             const isHostileBiker = !isCopRider && !isMicro && (Boolean(bike.aiAggressive) || bikerType === "gang");
 
-            const riderAng = Math.atan2(ldy, ldx) - fallSide * (tier >= 4 ? 0.20 : 0.12);
+            const riderAng = Math.atan2(ldy, ldx) - fallSide * (tier === 2 ? 0.68 : (tier >= 4 ? 0.20 : 0.14));
             const riderLaunchSpd = tier === 2
-                ? Math.min(78, Math.max(44, impactSpeed * 0.48))
+                ? Math.min(96, Math.max(58, impactSpeed * 0.56))
                 : (tier >= 4
                     ? Math.min(365, Math.max(235, impactSpeed * 0.92))
                     : Math.min(225, Math.max(125, impactSpeed * 0.78)));
-            let spawnX = bike.x + Math.cos(riderAng) * 12;
-            let spawnY = bike.y + Math.sin(riderAng) * 12;
+            let spawnX = bike.x + Math.cos(riderAng) * (tier === 2 ? 16 : 12);
+            let spawnY = bike.y + Math.sin(riderAng) * (tier === 2 ? 16 : 12);
             if (this.map && typeof this.map.resolveCircleBuildingCollision === "function") {
                 const sc = this.map.resolveCircleBuildingCollision(spawnX, spawnY, 9, vz, true, false);
                 spawnX = sc.x;
@@ -7694,6 +7706,7 @@ class LeonidaGame {
             ejectedPed.ragdollSpin = -fallSide * (tier === 2 ? 3.2 : (tier >= 4 ? 15.0 : 8.5));
             ejectedPed.ragdollLethal = isLethalHit;
             ejectedPed.ragdollFromPlayer = byPlayerCar;
+            ejectedPed._ejectRunoverImmunityUntil = (typeof performance !== "undefined" ? performance.now() : 0) + 650;
             this.peds.push(ejectedPed);
 
             if (nearCam && this.audio && typeof this.audio.playPedScream === "function") {
@@ -10405,12 +10418,13 @@ class LeonidaGame {
 
 
 
-    explodeAt(x, y, radius = 115, damage = 180, byPlayer = false, fromNetwork = false) {
+    explodeAt(x, y, radius = 115, damage = 180, byPlayer = false, fromNetwork = false, blastOpts = null) {
 
+        const isLightFuelBlast = Boolean(blastOpts && blastOpts.isLightFuelBlast);
         if (!this.activeInterior) {
             const expDist = this.player ? Math.hypot(x - this.player.x, y - this.player.y) : 0;
             if (expDist < 900) {
-                const expVolScale = Math.max(0.22, 1.0 - (expDist / 900) * 0.78);
+                const expVolScale = Math.max(0.18, (1.0 - (expDist / 900) * 0.78) * (isLightFuelBlast ? 0.68 : 1.0));
                 this.audio.playExplosion(expVolScale);
             }
         }
@@ -10423,25 +10437,26 @@ class LeonidaGame {
 
 
 
-        for (let i = 0; i < 18; i++) {
+        const pCount = isLightFuelBlast ? 12 : 18;
+        for (let i = 0; i < pCount; i++) {
 
             const ang = Math.random() * Math.PI * 2;
 
-            const spd = (i < 6) ? (10 + Math.random() * 45) : (40 + Math.random() * 165);
+            const spd = ((i < 5) ? (10 + Math.random() * 38) : (35 + Math.random() * 145)) * (isLightFuelBlast ? 0.68 : 1.0);
 
             this.particles.push({
 
-                x: x + (Math.random() - 0.5) * 14,
+                x: x + (Math.random() - 0.5) * (isLightFuelBlast ? 9 : 14),
 
-                y: y + (Math.random() - 0.5) * 14,
+                y: y + (Math.random() - 0.5) * (isLightFuelBlast ? 9 : 14),
 
                 vx: Math.cos(ang) * spd,
 
                 vy: Math.sin(ang) * spd,
 
-                size: 8,
+                size: isLightFuelBlast ? 6 : 8,
 
-                kind: i < 10 ? "EXPLOSION" : (i < 15 ? "SMOKE" : "SPARK"),
+                kind: i < (isLightFuelBlast ? 7 : 10) ? "EXPLOSION" : (i < (isLightFuelBlast ? 10 : 15) ? "SMOKE" : "SPARK"),
 
                 color: "#f97316",
 
@@ -10469,10 +10484,12 @@ class LeonidaGame {
 
             if (d < radius) {
 
-                // Blast wave shoves nearby vehicles & wrecks outward and sets them spinning (the tank barely moves)
-                if (!v.towedByTruck && !v.crushesCars && v.driver !== "REMOTE") {
+                // Blast wave shoves nearby vehicles & wrecks outward and sets them spinning (the tank barely moves;
+                // a small 14L motorcycle fuel-tank pop NEVER shoves or spins heavy 4-wheeled cars/trucks!)
+                const vIsLightTwoWheeler = Boolean((v.isMotorcycle || v.specKey === "BMX_BIKE" || v.specKey === "E_SCOOTER") && !v.waterOnly);
+                if (!v.towedByTruck && !v.crushesCars && v.driver !== "REMOTE" && (!isLightFuelBlast || vIsLightTwoWheeler)) {
                     const bAng = d > 2 ? Math.atan2(v.y - y, v.x - x) : Math.random() * Math.PI * 2;
-                    const heavy = (v.w || 48) >= 75 ? 0.45 : 1.0;
+                    const heavy = (v.w || 48) >= 75 ? 0.45 : (isLightFuelBlast ? 0.45 : 1.0);
                     const kick = d < 4 ? 75 * heavy : (60 + 230 * (1 - d / radius)) * heavy;
                     v.vx = (v.vx || 0) + Math.cos(bAng) * kick;
                     v.vy = (v.vy || 0) + Math.sin(bAng) * kick;
@@ -10773,7 +10790,12 @@ class LeonidaGame {
             v.emitExplosionBlowoutParts(this);
         }
 
-        this.explodeAt(v.x, v.y, 130, 200, playerResponsible, fromNetwork);
+        if (v.isMotorcycle) {
+            // A motorcycle's small ~14L fuel tank pops in a compact fireball (68px vs 130px car bomb) without shoving surrounding cars!
+            this.explodeAt(v.x, v.y, 68, 115, playerResponsible, fromNetwork, { isLightFuelBlast: true });
+        } else {
+            this.explodeAt(v.x, v.y, 130, 200, playerResponsible, fromNetwork);
+        }
 
         if (playerResponsible) {
             const isCriminalCar = (v.driver === "AI_CRIMINAL" || v.wasCriminalCar);
@@ -14864,7 +14886,7 @@ class LeonidaGame {
                     for (let cx = cx0; cx <= cx1; cx++) {
                         for (let pi = pHead[rowOff | cx]; pi !== -1; pi = pNext[pi]) {
                             const ped = this.peds[pi];
-                            if (!ped || ped.dead) continue;
+                            if (!ped || ped.dead || (ped.ragdollTimer || 0) > 0) continue;
                             const pdx = ped.x - v.x;
                             if (pdx >= 76 || pdx <= -76) continue;
                             const pdy = ped.y - v.y;
@@ -14921,7 +14943,7 @@ class LeonidaGame {
                     for (let cx = cx0; cx <= cx1; cx++) {
                         for (let pi = pHead[rowOff | cx]; pi !== -1; pi = pNext[pi]) {
                             const ped = this.peds[pi];
-                            if (!ped || ped.dead) continue;
+                            if (!ped || ped.dead || (ped.ragdollTimer || 0) > 0) continue;
 
                             const pdx = ped.x - v.x;
                             if (pdx >= 25 || pdx <= -25) continue;
@@ -15368,7 +15390,22 @@ class LeonidaGame {
                     const wreckShove = wreckMovable;
                     const slidingWrecks = a.destroyed && b.destroyed && (aSpdW > 15 || bSpdW > 15);
 
+                    const aIsTwoWheeler = Boolean((a.isMotorcycle || a.specKey === "BMX_BIKE" || a.specKey === "E_SCOOTER") && !a.waterOnly);
+                    const bIsTwoWheeler = Boolean((b.isMotorcycle || b.specKey === "BMX_BIKE" || b.specKey === "E_SCOOTER") && !b.waterOnly);
+                    const bikeVsFourWheeler = aIsTwoWheeler !== bIsTwoWheeler;
+
                     if ((!involvesPlayerOrActiveCop && !wreckShove && !slidingWrecks) || (a.destroyed && b.destroyed && !slidingWrecks)) {
+                        // Never let an unmanned/AI two-wheeler push a 4-wheeled car or truck out of place!
+                        if (bikeVsFourWheeler) {
+                            const bikeOnly = aIsTwoWheeler ? a : b;
+                            const sgnBike = aIsTwoWheeler ? -1 : 1;
+                            clampShovedVehToWorld(bikeOnly, bikeOnly.x + bestNx * (bestOverlap + 1.5) * sgnBike, bikeOnly.y + bestNy * (bestOverlap + 1.5) * sgnBike);
+                            if (!bikeOnly.laidDown) {
+                                bikeOnly.vx = 0; bikeOnly.vy = 0; bikeOnly.speed = 0;
+                            }
+                            bikeOnly.angularVelocity = 0;
+                            continue;
+                        }
 
                         // AI-vs-AI traffic: enforce clean longitudinal separation along each vehicle's driving axis
                         // so AI vehicles never overlap or phase through each other (in-lane or when turning/crossing)!
@@ -15539,37 +15576,65 @@ class LeonidaGame {
                     const invB = (b.destroyed && !wreckFree) ? 0 : 1 / massOf(b);
                     const invSum = invA + invB;
 
-                    if (invSum > 0) {
-                        const sepTotal = bestOverlap * 1.32;
-                        if (invA > 0) {
-                            clampShovedVehToWorld(a, a.x - bestNx * sepTotal * (invA / invSum), a.y - bestNy * sepTotal * (invA / invSum));
+                    if (bikeVsFourWheeler) {
+                        // REALISTIC 180 kg BIKE vs 2,000 kg CAR PHYSICS:
+                        // A motorcycle NEVER pushes, slides, or PIT-spins a 4-wheeled car or truck!
+                        // 100% of positional separation and rebound impulse acts on the two-wheeler;
+                        // a fast-moving 4-wheeler plowing into a bike only scrubs ~4% of its own speed with 0 sideways shove and 0 spin!
+                        const bikeVeh = aIsTwoWheeler ? a : b;
+                        const carVeh = aIsTwoWheeler ? b : a;
+                        const sgnToBike = aIsTwoWheeler ? -1 : 1;
+                        clampShovedVehToWorld(bikeVeh, bikeVeh.x + bestNx * bestOverlap * 1.25 * sgnToBike, bikeVeh.y + bestNy * bestOverlap * 1.25 * sgnToBike);
+
+                        const rvxB = b.vx - a.vx;
+                        const rvyB = b.vy - a.vy;
+                        const nVelB = rvxB * bestNx + rvyB * bestNy;
+                        var normalVel = nVelB;
+                        if (nVelB < 0) {
+                            const dvBike = -nVelB * 1.28;
+                            bikeVeh.vx += bestNx * sgnToBike * dvBike;
+                            bikeVeh.vy += bestNy * sgnToBike * dvBike;
+                            const carPreSpd = Math.hypot(carVeh === a ? preAvx : preBvx, carVeh === a ? preAvy : preBvy);
+                            // Only if the car itself was speeding (> 40 px/s) into the bike, scrub a tiny 4% longitudinal momentum (0 kick if car was parked/slow!)
+                            if (carPreSpd > 40 && !carVeh.destroyed) {
+                                carVeh.vx *= 0.96;
+                                carVeh.vy *= 0.96;
+                                carVeh.speed = (carVeh.speed || 0) * 0.96;
+                            }
                         }
-                        if (invB > 0) {
-                            clampShovedVehToWorld(b, b.x + bestNx * sepTotal * (invB / invSum), b.y + bestNy * sepTotal * (invB / invSum));
+                    } else {
+                        if (invSum > 0) {
+                            const sepTotal = bestOverlap * 1.32;
+                            if (invA > 0) {
+                                clampShovedVehToWorld(a, a.x - bestNx * sepTotal * (invA / invSum), a.y - bestNy * sepTotal * (invA / invSum));
+                            }
+                            if (invB > 0) {
+                                clampShovedVehToWorld(b, b.x + bestNx * sepTotal * (invB / invSum), b.y + bestNy * sepTotal * (invB / invSum));
+                            }
                         }
-                    }
 
-                    // Realistic 2D impulse momentum transfer (restitution 0.36) + PIT maneuver angular spin
-                    const rvx = b.vx - a.vx;
-                    const rvy = b.vy - a.vy;
-                    const normalVel = rvx * bestNx + rvy * bestNy;
+                        // Realistic 2D impulse momentum transfer (restitution 0.36) + PIT maneuver angular spin
+                        const rvx = b.vx - a.vx;
+                        const rvy = b.vy - a.vy;
+                        var normalVel = rvx * bestNx + rvy * bestNy;
 
-                    if (normalVel < 0 && invSum > 0) {
-                        const jImp = (1.36 * -normalVel) / invSum;
-                        const dvA = jImp * invA;
-                        const dvB = jImp * invB;
-                        a.vx -= bestNx * dvA;
-                        a.vy -= bestNy * dvA;
-                        b.vx += bestNx * dvB;
-                        b.vy += bestNy * dvB;
+                        if (normalVel < 0 && invSum > 0) {
+                            const jImp = (1.36 * -normalVel) / invSum;
+                            const dvA = jImp * invA;
+                            const dvB = jImp * invB;
+                            a.vx -= bestNx * dvA;
+                            a.vy -= bestNy * dvA;
+                            b.vx += bestNx * dvB;
+                            b.vy += bestNy * dvB;
 
-                        // Rotational torque on front/rear bumper impact (PIT maneuver spin!) — scaled by how hard each side was hit
-                        const aCross = aCos * bestNy - aSin * bestNx;
-                        const bCross = bCos * bestNy - bSin * bestNx;
-                        if (!a.destroyed) a.angle -= hitALever * aCross * Math.min(0.22, dvA * 0.0014);
-                        else if (invA > 0) a.angularVelocity = (a.angularVelocity || 0) - hitALever * aCross * Math.min(3.0, dvA * 0.018);
-                        if (!b.destroyed) b.angle += hitBLever * bCross * Math.min(0.22, dvB * 0.0014);
-                        else if (invB > 0) b.angularVelocity = (b.angularVelocity || 0) + hitBLever * bCross * Math.min(3.0, dvB * 0.018);
+                            // Rotational torque on front/rear bumper impact (PIT maneuver spin!) — scaled by how hard each side was hit
+                            const aCross = aCos * bestNy - aSin * bestNx;
+                            const bCross = bCos * bestNy - bSin * bestNx;
+                            if (!a.destroyed) a.angle -= hitALever * aCross * Math.min(0.22, dvA * 0.0014);
+                            else if (invA > 0) a.angularVelocity = (a.angularVelocity || 0) - hitALever * aCross * Math.min(3.0, dvA * 0.018);
+                            if (!b.destroyed) b.angle += hitBLever * bCross * Math.min(0.22, dvB * 0.0014);
+                            else if (invB > 0) b.angularVelocity = (b.angularVelocity || 0) + hitBLever * bCross * Math.min(3.0, dvB * 0.018);
+                        }
                     }
 
 
