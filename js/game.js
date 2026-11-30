@@ -7416,12 +7416,21 @@ class LeonidaGame {
         bike.isCurbParked = false;
         bike.abandonedTimer = Math.max(bike.abandonedTimer || 0, 1.0);
 
+        if (playerWasOnBike) {
+            bike.lastPlayerDriven = true;
+        }
+        if (strikerVeh && (strikerVeh.driver === "PLAYER" || strikerVeh.driver === "REMOTE")) {
+            bike.damagedByPlayer = true;
+        }
+
         // Mechanical chassis deformation & lamp fault roll:
         // Healthy motorcycles NO LONGER burst into flames automatically on normal wall/car crashes —
         // fuel tank ignition ONLY happens if the bike was already critically damaged (hp <= 42), crushed by a Tank/Heavy Rig, or extreme >435 px/s obliteration!
-        if (tier >= 3 && typeof bike.applyLocalizedLampDamage === "function" && bike.specKey !== "BMX_BIKE") {
-            const lampSev = tier >= 4 ? 24.0 : 13.5;
-            bike.applyLocalizedLampDamage(lampSev, 12.0, fallSide * 4.0, false, this);
+        if (tier >= 2 && typeof bike.applyLocalizedLampDamage === "function" && bike.specKey !== "BMX_BIKE") {
+            const bikeHl = (bike.w || 42) * 0.45;
+            const hitRear = strikerVeh ? (((strikerVeh.x - bike.x) * Math.cos(bike.angle || 0) + (strikerVeh.y - bike.y) * Math.sin(bike.angle || 0)) < -4) : false;
+            const lampSev = tier >= 4 ? 17.5 : (tier === 3 ? 11.2 : 7.8);
+            bike.applyLocalizedLampDamage(lampSev, hitRear ? -bikeHl : bikeHl, 0, false, this);
         }
         if (tier >= 3) {
             bike.frontDented = true;
@@ -15257,10 +15266,23 @@ class LeonidaGame {
 
                         }
 
+                        const victimLev = tank === a ? hitBLever : hitALever;
+                        const victimCos = tank === a ? bCos : aCos;
+                        const victimSin = tank === a ? bSin : aSin;
+                        const victimHalfL = tank === a ? bHalfL : aHalfL;
+                        const victimRad = tank === a ? bRad : aRad;
+                        const vNx = (-bestNx * sgn) * victimCos + (-bestNy * sgn) * victimSin;
+                        const vNy = -(-bestNx * sgn) * victimSin + (-bestNy * sgn) * victimCos;
+                        const vLocX = victimLev * victimHalfL + vNx * victimRad;
+                        const vLocY = vNy * victimRad;
+                        const vCurCos = Math.cos(victim.angle || 0), vCurSin = Math.sin(victim.angle || 0);
+                        const vHitX = victim.x + vCurCos * vLocX - vCurSin * vLocY;
+                        const vHitY = victim.y + vCurSin * vLocX + vCurCos * vLocY;
+
                         if (!victim.destroyed && victim.isMotorcycle && !victim.waterOnly && (closing > 32 || tankSpd > 42)) {
                             if (tank.driver === "PLAYER") victim.damagedByPlayer = true;
                             const tankRamDmg = Math.max(12, closing * 0.9);
-                            if (typeof victim.receiveImpactDamage === "function") victim.receiveImpactDamage(tankRamDmg, tank.x, tank.y, false, this);
+                            if (typeof victim.receiveImpactDamage === "function") victim.receiveImpactDamage(tankRamDmg, vHitX, vHitY, false, this);
                             this.triggerMotorcycleWipeout(victim, tank, Math.max(195, closing + tankSpd * 0.65), (tank.x + victim.x) * 0.5, (tank.y + victim.y) * 0.5, bestNx * sgn, bestNy * sgn, "TANK_RAM");
                             continue;
                         }
@@ -15272,7 +15294,7 @@ class LeonidaGame {
 
                             const ramDmg = Math.max(0, closing - 20) * 0.9;
 
-                            if (typeof victim.receiveImpactDamage === "function") victim.receiveImpactDamage(ramDmg, tank.x, tank.y);
+                            if (typeof victim.receiveImpactDamage === "function") victim.receiveImpactDamage(ramDmg, vHitX, vHitY, false, this);
 
                             else victim.hp -= ramDmg;
 
@@ -15685,7 +15707,7 @@ class LeonidaGame {
 
                     }
 
-                    if (inwardImpact > 62 && canTriggerCrashSfx) {
+                    if (inwardImpact > 48 && (inwardImpact > 62 || preRelSpeed > 135) && canTriggerCrashSfx) {
 
                         a.crashCooldown = 0.45;
 
@@ -15697,9 +15719,48 @@ class LeonidaGame {
 
                         if (a.driver === "PLAYER") b.damagedByPlayer = true;
 
+                        // Compute TRUE 2D rectangular bumper/corner contact points on `a` and `b`!
+                        // Because cars are flat-bumpered rectangles (modeled by 3 round discs), an offset corner clip (`hitLever !== 0`)
+                        // physically slams the leading FL/FR/RL/RR bumper corner square-on rather than glancing off a round ball!
+                        const curACos = Math.cos(a.angle || 0), curASin = Math.sin(a.angle || 0);
+                        const nAx = bestNx * aCos + bestNy * aSin;
+                        const nAy = -bestNx * aSin + bestNy * aCos;
+                        let locAx, locAy;
+                        if (hitALever !== 0 && !a.isMotorcycle && Math.abs(nAy) < 0.94) {
+                            const aHl = (a.w || 60) * 0.45;
+                            const aHw = (a.h || 26) * 0.30;
+                            locAx = hitALever * aHl;
+                            locAy = Math.abs(nAy) >= 0.16 ? (nAy < 0 ? -aHw : aHw) : ((nAy / 0.16) * (aHw * 0.42));
+                        } else {
+                            locAx = hitALever * aHalfL + nAx * aRad;
+                            locAy = nAy * aRad;
+                        }
+                        const hitAx = a.x + curACos * locAx - curASin * locAy;
+                        const hitAy = a.y + curASin * locAx + curACos * locAy;
+                        const longCloseA = hitALever !== 0 ? Math.max(0, ((preAvx - preBvx) * aCos + (preAvy - preBvy) * aSin) * hitALever) : 0;
+                        const effDmgA = (hitALever !== 0 && Math.abs(nAy) < 0.92) ? Math.max(dmg, longCloseA * 0.046) : dmg;
+
+                        const curBCos = Math.cos(b.angle || 0), curBSin = Math.sin(b.angle || 0);
+                        const nBx = (-bestNx) * bCos + (-bestNy) * bSin;
+                        const nBy = -(-bestNx) * bSin + (-bestNy) * bCos;
+                        let locBx, locBy;
+                        if (hitBLever !== 0 && !b.isMotorcycle && Math.abs(nBy) < 0.94) {
+                            const bHl = (b.w || 60) * 0.45;
+                            const bHw = (b.h || 26) * 0.30;
+                            locBx = hitBLever * bHl;
+                            locBy = Math.abs(nBy) >= 0.16 ? (nBy < 0 ? -bHw : bHw) : ((nBy / 0.16) * (bHw * 0.42));
+                        } else {
+                            locBx = hitBLever * bHalfL + nBx * bRad;
+                            locBy = nBy * bRad;
+                        }
+                        const hitBx = b.x + curBCos * locBx - curBSin * locBy;
+                        const hitBy = b.y + curBSin * locBx + curBCos * locBy;
+                        const longCloseB = hitBLever !== 0 ? Math.max(0, ((preBvx - preAvx) * bCos + (preBvy - preAvy) * bSin) * hitBLever) : 0;
+                        const effDmgB = (hitBLever !== 0 && Math.abs(nBy) < 0.92) ? Math.max(dmg, longCloseB * 0.046) : dmg;
+
                         if (!a.destroyed) {
 
-                            if (typeof a.receiveImpactDamage === "function") a.receiveImpactDamage(dmg, b.x, b.y, false, this);
+                            if (typeof a.receiveImpactDamage === "function") a.receiveImpactDamage(effDmgA, hitAx, hitAy, false, this);
 
                             else a.hp -= dmg;
 
@@ -15707,7 +15768,7 @@ class LeonidaGame {
 
                         if (!b.destroyed) {
 
-                            if (typeof b.receiveImpactDamage === "function") b.receiveImpactDamage(dmg, a.x, a.y, false, this);
+                            if (typeof b.receiveImpactDamage === "function") b.receiveImpactDamage(effDmgB, hitBx, hitBy, false, this);
 
                             else b.hp -= dmg;
 

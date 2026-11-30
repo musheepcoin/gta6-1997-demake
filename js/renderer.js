@@ -12895,12 +12895,22 @@ class RetroRenderer {
                 );
                 const isReversing = isDriven && (v.speed || 0) < -10;
 
-                // Keep front headlights 100% pure & steady on undamaged vehicles:
-                // NEVER overlay automated orange turn-signal quads or crosswalk high-beam strobes onto front headlights
-                // (which previously made undamaged cars look like one headlight was glitching whenever steering or turning!).
+                // Solution 1: Separate outer-fender amber turn signals & 4-way hazards (`aiTurnSignal`),
+                // active for AI turns/lane-changes/hazards (NEVER auto-blinking on player steering wheel!),
+                // and physically wired to corner `lampStates` so a shattered corner breaks its blinker too!
+                const turnSig = isDriven
+                    ? (v.driver === "PLAYER" ? (v.playerTurnSignal || 0) : (v.aiTurnSignal || 0))
+                    : ((v.aiHazardStopTimer || 0) > 0 ? 2 : 0);
+                const blinkOn = turnSig !== 0 && Math.sin(this.time * 10.5 + (v.sirenPhase || 0)) > 0;
+
                 for (let li = 0; li < lampCount; li++) {
                     const lat = lampCount === 1 ? 0 : (li === 0 ? -latSpread : latSpread);
-                    // 1) Independent Per-Lamp Front Headlight Lenses (0=Intact, 1=Intermittent Flicker, 2=Warm Dying Dim, 3=Shattered Socket!)
+                    const isBlinkSide = blinkOn && lat !== 0 && (
+                        turnSig === 2 ||
+                        (turnSig < 0 && lat < 0) ||
+                        (turnSig > 0 && lat > 0)
+                    );
+                    // 1) Independent Per-Lamp Front Headlight Lenses (0=Intact, 1=Loose-Wire Jolt, 2=Cracked Warm Dim, 3=Shattered Socket!)
                     const frontSlot = lampCount === 1 ? 0 : li;
                     const fOut = typeof v.getLampLiveOutput === "function"
                         ? v.getLampLiveOutput(frontSlot, this.time)
@@ -12922,8 +12932,15 @@ class RetroRenderer {
                             this.pushSolidQuad3D(fx, fy, vz + airZ + totalPitchZ + 0.012, 2.4, 2.1, v.angle, 0.82, 0.91, 0.98, 0.82, SPRITE_DRAW_ORDER.CAR_ROOF);
                         }
                     } else {
-                        // Momentarily cut-out intermittent bulb: unlit glass housing
+                        // Momentarily cut-out loose-contact bulb: unlit glass housing
                         this.pushSolidQuad3D(fx, fy, vz + airZ + totalPitchZ + 0.011, 2.4, 2.1, v.angle, 0.28, 0.32, 0.38, 0.72, SPRITE_DRAW_ORDER.CAR_ROOF);
+                    }
+                    // Outer-fender front amber indicator (separated outboard by 2.15px so it never overlaps the white headlamp, and dead if corner shattered!)
+                    if (isBlinkSide && fOut.state < 3 && fOut.brightness > 0.10) {
+                        const bLat = lat + (lat > 0 ? 2.15 : -2.15);
+                        const bfx = v.x + cosA * (frontDist - 1.35) - sinA * bLat;
+                        const bfy = v.y + sinA * (frontDist - 1.35) + cosA * bLat;
+                        this.pushSolidQuad3D(bfx, bfy, vz + airZ + totalPitchZ + 0.014, 2.1, 1.65, v.angle, 1.0, 0.62, 0.04, 0.95 * fOut.brightness, SPRITE_DRAW_ORDER.CAR_ROOF);
                     }
 
                     // 2) Independent Per-Lamp Rear Taillight / Brake / Reverse Lenses (Slots 2 = RL/MotoRear, 3 = RR)
@@ -12947,6 +12964,13 @@ class RetroRenderer {
                         }
                     } else {
                         this.pushSolidQuad3D(rx, ry, vz + airZ - totalPitchZ + 0.011, 2.4, 2.0, v.angle, 0.26, 0.06, 0.08, 0.75, SPRITE_DRAW_ORDER.CAR_ROOF);
+                    }
+                    // Outer-fender rear amber indicator (separated outboard by 2.15px, dead if rear corner shattered!)
+                    if (isBlinkSide && rOut.state < 3 && rOut.brightness > 0.10) {
+                        const bLat = lat + (lat > 0 ? 2.15 : -2.15);
+                        const brx = v.x + cosA * (rearDist + 1.35) - sinA * bLat;
+                        const bry = v.y + sinA * (rearDist + 1.35) + cosA * bLat;
+                        this.pushSolidQuad3D(brx, bry, vz + airZ - totalPitchZ + 0.014, 2.2, 1.7, v.angle, 1.0, 0.60, 0.04, 0.95 * rOut.brightness, SPRITE_DRAW_ORDER.CAR_ROOF);
                     }
                 }
 

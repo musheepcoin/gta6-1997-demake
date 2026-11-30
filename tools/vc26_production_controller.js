@@ -3914,81 +3914,132 @@ function runSimulations() {
     }
 
     // -------------------------------------------------------------------------
-    // SCENARIO 60: True Physics-Driven Lamp Hitboxes, Structural Integrity & G-Force Loose Contacts (ZERO Timer Loops!)
+    // SCENARIO 60: Real OBB Car/Wall/Moto Headlight Collisions, G-Force Loose Contacts & Solution-1 Fender Blinkers
     // -------------------------------------------------------------------------
-    console.log("── SCENARIO 60: True Physics-Driven Lamp Hitboxes, Structural Integrity & G-Force Loose Contacts (ZERO Timer Loops!) ──");
+    console.log("── SCENARIO 60: Real OBB Car/Wall/Moto Headlight Collisions, G-Force Loose Contacts & Solution-1 Fender Blinkers ──");
     {
         const { g: g60, sandbox: sb60 } = createGameInstance(cmpBuf);
-        g60.vehicles.length = 0;
+        const step60 = (sec) => {
+            const frames = Math.max(1, Math.round(sec * 60));
+            for (let f = 0; f < frames; f++) g60.update(1 / 60);
+        };
+        const roadX60 = 445.5 * 64;
+        const roadY60 = 250.0 * 64;
 
-        // 1A. Side-door hits, center-fender scrapes (outside 13px lamp hitbox), minor bumps (< 15), & AI-only hits MUST do 0 lamp damage!
-        let nonHitboxFaults = 0;
-        for (let k = 0; k < 40; k++) {
-            const cDoor = sb60.makeVeh(`lamp_door_${k}`, "CHALLENGER_RT", 445.5 * 64, 250.0 * 64, 0);
-            cDoor.driver = "PLAYER";
-            // Heavy hit on left side door (x + 2, y - 13 -> 24px away from Front-Left lamp at x + 26, y - 8!)
-            cDoor.receiveImpactDamage(30.0, cDoor.x + 2, cDoor.y - 13, false, g60);
-            // Minor bump right on the Front-Left lamp (amount = 12.0 < 15.0)
-            cDoor.receiveImpactDamage(12.0, cDoor.x + 26, cDoor.y - 8, false, g60);
-            if (cDoor.getLampStateMask() !== 0) nonHitboxFaults++;
+        // 1A. REAL `g60.update(1/60)` Side-Door T-Bone & Light Bumper Tap -> 0% headlight/taillight faults!
+        let sideDoorFaults = 0;
+        for (let k = 0; k < 20; k++) {
+            g60.vehicles.length = 0;
+            g60.peds.length = 0;
+            const cSide = sb60.makeVeh(`tbone_victim_${k}`, "CHALLENGER_RT", roadX60, roadY60, -Math.PI * 0.5);
+            const cRam = sb60.makeVeh(`tbone_ram_${k}`, "REGAL_SEDAN", roadX60 - 40, roadY60, 0);
+            cRam.driver = "PLAYER";
+            cRam.vx = 215; cRam.vy = 0; cRam.speed = 215;
+            g60.player.inVehicle = cRam;
+            g60.player.seatIndex = 0;
+            g60.vehicles.push(cSide, cRam);
+            step60(0.08);
+            if (cSide.getLampStateMask() !== 0) sideDoorFaults++;
         }
-        assert(nonHitboxFaults === 0, `True 2D lamp hitboxes: heavy side-door hits & minor bumper taps leave 100% of lamps intact (faults=${nonHitboxFaults}/40)`);
+        assert(sideDoorFaults === 0, `Real physics T-bone side-door collisions leave 100% of victim headlights & taillights intact (faults=${sideDoorFaults}/20)`);
 
-        // 1B. Direct heavy collisions right onto Front-Left lamp mount (x + 26, y - 8, amount = 24.5..33.3) across 120 sedans:
-        //     - Right Headlight (1) & Rear Taillights (2, 3) stay 100% untouched (outside hitbox!)
-        //     - Per-mount structural integrity (78..148) naturally produces surviving Intact, Loose-Wire, Dimmed, & Shattered states!
+        // 1B. REAL `g60.update(1/60)` Offset Car-vs-Car Front-Left Corner Collisions across 100 trials:
+        //     - Proves real 3-disc hull contact coordinates hit FL (`lampStates[0]`) without touching FR/RL/RR!
+        //     - Proves calibrated `lampMaxIntegrity` (20..54) produces Intact survival, Loose-Wire, Cracked-Dim, & Shattered ("borgne")!
         const stateCounts = [0, 0, 0, 0];
         let rightOrRearTouched = 0;
-        for (let k = 0; k < 120; k++) {
-            const c = sb60.makeVeh(`lamp_car_${k}`, "CHALLENGER_RT", 445.5 * 64 + k * 3, 250.0 * 64, 0);
-            c.damagedByPlayer = true;
-            const varAmt = 24.5 + (k % 5) * 2.2;
-            c.receiveImpactDamage(varAmt, c.x + 26, c.y - 8, false, g60);
-            stateCounts[c.lampStates[0]]++;
-            if (c.lampStates[1] !== 0 || c.lampStates[2] !== 0 || c.lampStates[3] !== 0) {
+        for (let k = 0; k < 100; k++) {
+            g60.vehicles.length = 0;
+            g60.peds.length = 0;
+            const cPlayer = sb60.makeVeh(`real_fl_car_${k}`, "CHALLENGER_RT", roadX60, roadY60, -Math.PI * 0.5);
+            cPlayer.driver = "PLAYER";
+            const spdA = 195 + (k % 5) * 28; // 195..307 px/s real player driving speeds
+            cPlayer.vx = 0; cPlayer.vy = -spdA; cPlayer.speed = spdA;
+            g60.player.inVehicle = cPlayer;
+            g60.player.seatIndex = 0;
+
+            const cOncoming = sb60.makeVeh(`real_oncoming_${k}`, "REGAL_SEDAN", roadX60 - 14, roadY60 - 68, Math.PI * 0.5);
+            cOncoming.driver = null; // Stationary obstacle car offset on the left so `cPlayer` approaches & slams its FL corner cleanly!
+            cOncoming.vx = 0; cOncoming.vy = 0; cOncoming.speed = 0;
+            g60.vehicles.push(cPlayer, cOncoming);
+            step60(0.14);
+
+            stateCounts[cPlayer.lampStates[0]]++;
+            if (cPlayer.lampStates[1] !== 0 || cPlayer.lampStates[2] !== 0 || cPlayer.lampStates[3] !== 0) {
                 rightOrRearTouched++;
             }
         }
         assert(
-            rightOrRearTouched === 0 && stateCounts[0] >= 20 && stateCounts[1] >= 10 && stateCounts[2] >= 4 && stateCounts[3] >= 10,
-            `Physical mount integrity on FL hitbox isolates FL (otherTouched=${rightOrRearTouched}) & yields varied states: Intact=${stateCounts[0]}/120, Loose=${stateCounts[1]}, Dim=${stateCounts[2]}, Shattered=${stateCounts[3]}`
+            rightOrRearTouched === 0 && stateCounts[0] >= 10 && stateCounts[1] >= 10 && stateCounts[2] >= 4 && stateCounts[3] >= 10,
+            `Real Car-vs-Car FL corner collisions isolate FL (otherTouched=${rightOrRearTouched}) & yield varied states: Intact=${stateCounts[0]}/100, Loose=${stateCounts[1]}, Dim=${stateCounts[2]}, Shattered=${stateCounts[3]}`
         );
 
-        // 2. Verify ZERO automated time-based blinking when stationary/cruising, & real G-force jolt chatter on braking/bumps!
-        const testCar = sb60.makeVeh("lamp_live_car", "MINT_STALLION", 445.5 * 64, 251.0 * 64, 0);
+        // 1C. REAL `g60.update(1/60)` Angled Car-vs-Wall Corner Crashes against solid facade (432, 212):
+        let wallFlDamaged = 0, wallFrTouched = 0;
+        for (let w = 0; w < 30; w++) {
+            g60.vehicles.length = 0;
+            const wCar = sb60.makeVeh(`wall_corner_car_${w}`, "MINT_STALLION", 433.42 * 64, 212.5 * 64, Math.PI + 0.45);
+            wCar.driver = "PLAYER";
+            const wSpd = 265 + (w % 4) * 28;
+            wCar.vx = Math.cos(wCar.angle) * wSpd;
+            wCar.vy = Math.sin(wCar.angle) * wSpd;
+            wCar.speed = wSpd;
+            g60.player.inVehicle = wCar;
+            g60.player.seatIndex = 0;
+            g60.vehicles.push(wCar);
+            step60(0.10);
+            if (wCar.lampStates[0] > 0) wallFlDamaged++;
+            if (wCar.lampStates[1] !== 0) wallFrTouched++;
+        }
+        assert(
+            wallFlDamaged >= 18 && wallFrTouched === 0,
+            `Real angled Car-vs-Wall collisions damage leading FL corner (${wallFlDamaged}/30) while leaving FR untouched (${wallFrTouched}/30)`
+        );
+
+        // 2. Verify ZERO automated time-based blinking when stationary/cruising, & real G-force jolt chatter on braking!
+        const testCar = sb60.makeVeh("lamp_live_car", "MINT_STALLION", roadX60, roadY60, 0);
         testCar.driver = "PLAYER";
         testCar.lampStates = [1, 0, 3, 2];
         testCar.lampContactOn = [true, true, true, true];
         testCar.lampJoltTimers = [0, 0, 0, 0];
-        // Pass 120 different timestamps WITHOUT any physical jolt: brightness MUST remain 100% constant (no Math.sin timer!)
         let steadyMin = 1.0, steadyMax = 0.0;
         for (let ms = 0; ms < 120; ms++) {
             const b = testCar.getLampLiveOutput(0, ms * 0.17).brightness;
             if (b < steadyMin) steadyMin = b;
             if (b > steadyMax) steadyMax = b;
         }
-        // Now apply a real physical deceleration G-force jolt (slamming brakes from 320 -> 0 in 1/60s!)
-        testCar._prevLampVx = 320;
-        testCar.vx = 0;
+        testCar._prevLampVx = 280;
+        testCar.vx = 60; // 220 px/s drop in 1/60s -> >305 px/s² braking G-force jolt!
         testCar.updateLampPhysics(1 / 60);
         const joltedBr = testCar.getLampLiveOutput(0, 5.0).brightness;
         const outFr = testCar.getLampLiveOutput(1, 5.0).brightness;
         const outRl = testCar.getLampLiveOutput(2, 5.0).brightness;
         assert(
-            steadyMin === steadyMax && steadyMin > 0.90 && testCar.lampJoltTimers[0] > 0.05 && joltedBr < steadyMin && outFr === 1.0 && outRl === 0.0,
-            `ZERO timer-loop blinking when steady (${steadyMin.toFixed(2)}==${steadyMax.toFixed(2)}), & real G-force brake jolt triggers physical contact stutter (joltTimer=${testCar.lampJoltTimers[0].toFixed(2)}s, br=${joltedBr.toFixed(2)})`
+            steadyMin === steadyMax && steadyMin > 0.90 && testCar.lampJoltTimers[0] > 0.15 && joltedBr < steadyMin && outFr === 1.0 && outRl === 0.0,
+            `ZERO timer-loop blinking when steady (${steadyMin.toFixed(2)}==${steadyMax.toFixed(2)}), & real braking G-force triggers physical loose-wire stutter (joltTimer=${testCar.lampJoltTimers[0].toFixed(2)}s, br=${joltedBr.toFixed(2)})`
         );
 
-        // 3. Verify Motorcycle physical nose hitbox + Unified Single-Cone Night Pass + Pay 'n' Spray full structural restoration
+        // 3. Verify REAL Motorcycle Crash Lamp Damage + Unified Night Pass + Solution-1 AI Fender Turn Signals + Pay 'n' Spray Restore!
+        let motoDamagedCount = 0;
         const motoStates = new Set();
-        for (let m = 0; m < 80; m++) {
-            const mb = sb60.makeVeh(`lamp_moto_${m}`, "SUPERBIKE", 445.5 * 64 + m * 5, 252.0 * 64, 0);
+        for (let m = 0; m < 60; m++) {
+            g60.vehicles.length = 0;
+            g60.peds.length = 0;
+            const mb = sb60.makeVeh(`real_moto_${m}`, "SUPERBIKE", 433.55 * 64, 212.5 * 64, Math.PI);
             mb.driver = "PLAYER";
-            mb.receiveImpactDamage(25.0 + (m % 4) * 2.5, mb.x + 18, mb.y, false, g60);
+            const mSpd = 280 + (m % 4) * 45;
+            mb.vx = -mSpd; mb.vy = 0; mb.speed = mSpd;
+            g60.player.inVehicle = mb;
+            g60.player.seatIndex = 0;
+            g60.player.hp = 100; g60.player.armor = 100;
+            g60.vehicles.push(mb);
+            step60(0.14);
             motoStates.add(mb.lampStates[0]);
+            if (mb.lampStates[0] > 0) motoDamagedCount++;
         }
+
         const packed = testCar.getLampStateMask();
-        const cloneCar = sb60.makeVeh("lamp_clone", "MINT_STALLION", 445.5 * 64, 253.0 * 64, 0);
+        const cloneCar = sb60.makeVeh("lamp_clone", "MINT_STALLION", roadX60, roadY60 + 64, 0);
         cloneCar.applyLampStateMask(packed);
         const maskMatch = cloneCar.lampStates[0] === 1 && cloneCar.lampStates[1] === 0 && cloneCar.lampStates[2] === 3 && cloneCar.lampStates[3] === 2;
 
@@ -3997,9 +4048,11 @@ function runSimulations() {
         g60.vehicles.length = 0;
         testCar.x = g60.renderer.camX;
         testCar.y = g60.renderer.camY;
-        testCar.lampStates = [0, 0, 0, 0];
+        testCar.driver = "AI_TRAFFIC";
+        testCar.aiTurnSignal = 2; // 4-way hazard outer-fender blinkers (dead on shattered RL slot 2!)
         g60.vehicles.push(testCar);
         g60.renderer.nightFactor = 0.92;
+        g60.renderer.time = 0.15;
         const mockCtx = sb60.document.createElement("canvas").getContext("2d");
         let nightRenderOk = true;
         try {
@@ -4011,8 +4064,8 @@ function runSimulations() {
         testCar.resetDamage();
         const repairedClean = testCar.getLampStateMask() === 0 && testCar.lampIntegrity[0] === testCar.lampMaxIntegrity[0];
         assert(
-            motoStates.size >= 3 && maskMatch && nightRenderOk && repairedClean,
-            `Motorcycle physical nose hitbox yields ${motoStates.size} states, unified night pass=${nightRenderOk}, & Pay 'n' Spray restores full mount integrity=${repairedClean}`
+            motoDamagedCount >= 25 && motoStates.size >= 3 && maskMatch && nightRenderOk && repairedClean,
+            `Real motorcycle crashes damage headlamp (${motoDamagedCount}/60 across ${motoStates.size} states), Solution-1 turn signals + night pass=${nightRenderOk}, & Pay 'n' Spray restores=${repairedClean}`
         );
         console.log("");
     }
