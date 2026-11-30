@@ -4551,9 +4551,121 @@ function runSimulations() {
         console.log("");
     }
 
+    // -------------------------------------------------------------------------
+    // SCENARIO 63: Real-Miami Zone, Time-of-Day & 2X Zoom Density Engine + Ocean Drive & Cross-Street Curbside Parking
+    // -------------------------------------------------------------------------
+    console.log("── SCENARIO 63: Real-Miami Zone, Time-of-Day & 2X Zoom Density Engine + Ocean Drive & Cross-Street Curbside Parking ──");
+    {
+        const { g: g63, sandbox: sb63 } = createGameInstance(cmpBuf, true);
+        const TS = 64;
+        g63.map.aerialSearchHelis = [];
+        g63.map.jetSkiers = [];
+        g63.setWantedLevel(0);
+
+        // 1. Ocean Drive South Beach Hotel Frontage (c=444, r=265..355 incl. Hotel Dixon) & East-West Cross-Street Curbside Bays
+        g63.seedCityCurbsideParkedVehicles();
+        const bays63 = g63.map.curbParkingBays || [];
+        const odSouthBays = bays63.filter((b) => b.c === 444 && b.r >= 265 && b.r <= 355 && !b.emptyStall);
+        const dixonBlockBays = bays63.filter((b) => b.c === 444 && b.r >= 278 && b.r <= 298 && !b.emptyStall);
+        const horizCrossBays = bays63.filter((b) => b.isHorizontal && !b.emptyStall);
+        const curbCars63 = g63.vehicles.filter((v) => v && v.isCurbParked);
+        let curbOverlapViolations = 0;
+        for (let i = 0; i < curbCars63.length; i++) {
+            for (let j = i + 1; j < curbCars63.length; j++) {
+                const dx = curbCars63[i].x - curbCars63[j].x;
+                if (dx > 48 || dx < -48) continue;
+                const dy = curbCars63[i].y - curbCars63[j].y;
+                if (dy > 48 || dy < -48) continue;
+                if (Math.hypot(dx, dy) < 48) curbOverlapViolations++;
+            }
+        }
+        assert(
+            odSouthBays.length >= 12 && dixonBlockBays.length >= 2 && horizCrossBays.length >= 15 && curbOverlapViolations === 0,
+            `Curbside Parking Coverage: OceanDriveSouth=${odSouthBays.length} (HotelDixonFront=${dixonBlockBays.length}), EastWestCrossStreets=${horizCrossBays.length}, overlapViolations=${curbOverlapViolations}`
+        );
+
+        // 2. Zone + Live Clock + 2X Zoom Density Profiles (Ocean Drive 01:05 AM peak vs 04:30 AM lull; Brickell 12:00 PM vs 02:00 AM; Star Island enclave)
+        const tm63 = g63.trafficManager;
+        g63.renderer.zoomOffsetBlocks = 4.0; // Wide 2X camera view
+        g63.worldMinutes = 65; // 01:05 AM neon night
+        const odArea2x = g63.map.getOnScreenMapArea(445.5 * TS, 286.0 * TS, 2.0, 1280, 720, 9.0);
+        const profOdNight2x = tm63.getZoneTrafficProfile(445.5 * TS, 286.0 * TS, odArea2x);
+        g63.worldMinutes = 270; // 04:30 AM early dawn lull
+        const profOdDawn = tm63.getZoneTrafficProfile(445.5 * TS, 286.0 * TS, odArea2x);
+
+        g63.renderer.zoomOffsetBlocks = 0.0;
+        g63.worldMinutes = 12 * 60; // 12:00 PM Brickell rush
+        const profBrickellDay = tm63.getZoneTrafficProfile(300.0 * TS, 155.0 * TS, null);
+        g63.worldMinutes = 2 * 60; // 02:00 AM Brickell late night
+        const profBrickellNight = tm63.getZoneTrafficProfile(300.0 * TS, 155.0 * TS, null);
+        g63.worldMinutes = 14 * 60; // 02:00 PM Star Island
+        const profStar = tm63.getZoneTrafficProfile(352.0 * TS, 176.0 * TS, null);
+
+        assert(
+            profOdNight2x.zoneId === "OCEAN_DRIVE_SOBE" &&
+            profOdNight2x.maxCars >= 42 &&
+            profOdNight2x.maxPeds >= 185 &&
+            profOdNight2x.maxCars > profOdDawn.maxCars + 12 &&
+            profBrickellDay.zoneId === "BRICKELL_DOWNTOWN" &&
+            profBrickellDay.maxCars >= 32 &&
+            profBrickellDay.maxCars > profBrickellNight.maxCars + 14 &&
+            profStar.zoneId === "STAR_ISLAND" &&
+            profStar.maxCars <= 14 &&
+            profStar.maxPeds <= 30,
+            `Zone/Time/Zoom Profiles: OD_01h_2X=${profOdNight2x.maxCars}cars/${profOdNight2x.maxPeds}peds (>04h30=${profOdDawn.maxCars}), Brickell_12h=${profBrickellDay.maxCars} (>02h=${profBrickellNight.maxCars}), StarIsland=${profStar.maxCars}cars/${profStar.maxPeds}peds`
+        );
+
+        // 3. Live Ocean Drive 01:05 AM 2X Simulation: BOTH bx=445 & bx=446 lanes populated + 0 freight trucks + Lummus Park strollers!
+        g63.vehicles = g63.vehicles.filter((v) => v.isCurbParked && Math.abs(v.x - 445.5 * TS) < 1100 && Math.abs(v.y - 286.0 * TS) < 1100);
+        g63.peds.length = 0;
+        g63.worldMinutes = 65; // 01:05 AM
+        g63.renderer.zoomOffsetBlocks = 4.0;
+        g63.player.x = 443.6 * TS; g63.player.y = 286.0 * TS;
+        g63.renderer.camX = 445.5 * TS; g63.renderer.camY = 286.0 * TS;
+        for (let step = 0; step < 8 * 60; step++) {
+            sb63.advanceClock(1000 / 60);
+            g63.update(1 / 60);
+            g63.renderer.camX = 445.5 * TS;
+            g63.renderer.camY = 286.0 * TS;
+        }
+        const odMoving = g63.vehicles.filter((v) => !v.destroyed && v.driver === "AI_TRAFFIC");
+        const odLane445 = odMoving.filter((v) => Math.floor(v.x / TS) === 445).length;
+        const odLane446 = odMoving.filter((v) => Math.floor(v.x / TS) === 446).length;
+        const odBannedHeavy = odMoving.filter((v) => Math.floor(v.x / TS) >= 444 && (v.specKey === "TANKER_RIG" || v.specKey === "FLATBED_TRUCK" || v.specKey === "CITY_BUS" || v.specKey === "TOUR_COACH")).length;
+        const lummusLawnPeds = g63.peds.filter((p) => !p.dead && Math.floor(p.x / TS) >= 449 && Math.floor(p.x / TS) <= 462).length;
+        assert(
+            odMoving.length >= 18 && odLane445 >= 1 && odLane446 >= 1 && odBannedHeavy === 0 && g63.peds.length >= 45 && lummusLawnPeds >= 1,
+            `Ocean Drive 01:05 AM 2X Live Spawn: movingCars=${odMoving.length} (lane445=${odLane445}, lane446=${odLane446}, heavyTrucks=${odBannedHeavy}), peds=${g63.peds.length} (LummusPark=${lummusLawnPeds})`
+        );
+
+        // 4. Venetian Causeway (0 heavy semi-trucks/buses!) vs Port of Vice City (Freight-dominated semi-trucks & box vans!)
+        g63.vehicles.length = 0; g63.peds.length = 0;
+        g63.worldMinutes = 11 * 60; // 11:00 AM
+        g63.renderer.zoomOffsetBlocks = 1.0;
+        g63.player.x = 376.0 * TS; g63.player.y = 171.5 * TS;
+        g63.renderer.camX = 376.0 * TS; g63.renderer.camY = 173.5 * TS;
+        for (let tick = 0; tick < 30; tick++) tm63.updateTraffic(0.36);
+        const venCars = g63.vehicles.filter((v) => !v.destroyed && v.driver === "AI_TRAFFIC");
+        const venHeavy = venCars.filter((v) => v.specKey === "TANKER_RIG" || v.specKey === "FLATBED_TRUCK" || v.specKey === "CITY_BUS" || v.specKey === "TOUR_COACH").length;
+
+        g63.vehicles.length = 0; g63.peds.length = 0;
+        g63.player.x = 344.0 * TS; g63.player.y = 297.5 * TS;
+        g63.renderer.camX = 344.0 * TS; g63.renderer.camY = 297.5 * TS;
+        for (let tick = 0; tick < 34; tick++) tm63.updateTraffic(0.36);
+        const portCars = g63.vehicles.filter((v) => !v.destroyed && v.driver === "AI_TRAFFIC");
+        const portFreight = portCars.filter((v) => v.specKey === "FLATBED_TRUCK" || v.specKey === "TANKER_RIG" || v.specKey === "BOXVILLE_VAN" || v.specKey === "PICKUP_TRUCK" || v.specKey === "CAMPER_PICKUP").length;
+
+        const inv63 = g63.director.auditWorldInvariants();
+        assert(
+            venCars.length >= 6 && venHeavy === 0 && portCars.length >= 6 && portFreight >= Math.ceil(portCars.length * 0.45) && inv63.ok,
+            `Venetian vs Port Fleet Realism: VenetianCars=${venCars.length} (heavyTrucks=${venHeavy}===0), PortCars=${portCars.length} (freight=${portFreight}/${portCars.length}), Invariants=${inv63.ok}`
+        );
+        console.log("");
+    }
+
     console.log("================================================================================");
     if (allPassed) {
-        console.log("  🎉 ALL 62 FULL-GAME 200-LOOP AUDIT, SUPERGOAL ANTI-FRUSTRATION PACING, 7 EMERGENT AI MECHANICS, LIGHTING, MOTO & MMO SCENARIOS PASSED 100%!");
+        console.log("  🎉 ALL 63 FULL-GAME 200-LOOP AUDIT, REAL-MIAMI ZONE/TIME/ZOOM DENSITY ENGINE, ANTI-FRUSTRATION PACING & MMO SCENARIOS PASSED 100%!");
         console.log("================================================================================");
         process.exit(0);
     } else {

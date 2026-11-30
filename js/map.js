@@ -3518,18 +3518,25 @@ class LeonidaMap {
 
                 const surfZ = this.surfaceLayer[idx] || 2.0;
                 const activeStrip = Array.isArray(this.curbParkingStrips)
-                    ? this.curbParkingStrips.find(st => st.c === c && r >= st.r0 && r <= st.r1)
+                    ? this.curbParkingStrips.find(st => !st.isHorizontal && st.c === c && r >= st.r0 && r <= st.r1)
+                    : null;
+                const activeHorizStrip = (!activeStrip && Array.isArray(this.curbParkingStrips))
+                    ? this.curbParkingStrips.find(st => st.isHorizontal && st.r === r && c >= st.c0 && c <= st.c1)
                     : null;
                 // When a recessed curbside parking bay is present on this block, place the streetlamp on the sidewalk behind the bay curb
                 // with a compact 12px luminaire arm so the pole never slices across parked cars! When no bay is present, use the street curb (+22px).
                 const baseX = activeStrip
                     ? (activeStrip.roadEdgeX - dc * (activeStrip.bayDepth + 6.0))
                     : ((c + 0.5) * TILE_SIZE + dc * 22.0);
-                const baseY = (r + 0.5) * TILE_SIZE + dr * 22.0;
+                const baseY = activeHorizStrip
+                    ? (activeHorizStrip.roadEdgeY - dr * (activeHorizStrip.bayDepth + 6.0))
+                    : ((r + 0.5) * TILE_SIZE + dr * 22.0);
                 const headX = activeStrip
                     ? (baseX + dc * 12.0)
                     : ((c + 0.5) * TILE_SIZE + dc * 40.0);
-                const headY = (r + 0.5) * TILE_SIZE + dr * 40.0;
+                const headY = activeHorizStrip
+                    ? (baseY + dr * 12.0)
+                    : ((r + 0.5) * TILE_SIZE + dr * 40.0);
                 const armAngle = Math.atan2(dr, dc);
 
                 // District-authentic GTA 2 / Vice City warm yellow/sodium streetlamp style
@@ -3988,7 +3995,10 @@ class LeonidaMap {
                 if ((c >= 179 && c <= 197 && r >= 164 && r <= 180) || (c >= 458 && c <= 481 && r >= 21 && r <= 45) || (c >= 26 && c <= 87 && r >= 149 && r <= 200)) return false;
                 if (Array.isArray(this.streetlights) && this.streetlights.some(sl => Math.hypot(sl.baseX - pm.x, sl.baseY - pm.y) < 24)) return false;
                 if (Array.isArray(this.trafficSignals) && this.trafficSignals.some(ts => Math.hypot(ts.baseX - pm.x, ts.baseY - pm.y) < 24)) return false;
-                if (Array.isArray(this.curbParkingStrips) && this.curbParkingStrips.some(st => st.c === c && ((r >= st.r0 && r <= st.r1) || (pm.y >= st.yMin - 18 && pm.y <= st.yMax + 18)))) return false;
+                if (Array.isArray(this.curbParkingStrips) && this.curbParkingStrips.some(st => st.isHorizontal
+                    ? (st.r === r && ((c >= st.c0 && c <= st.c1) || (pm.x >= st.xMin - 18 && pm.x <= st.xMax + 18)))
+                    : (st.c === c && ((r >= st.r0 && r <= st.r1) || (pm.y >= st.yMin - 18 && pm.y <= st.yMax + 18)))
+                )) return false;
                 if (Array.isArray(this.surfaceParkingLots) && this.surfaceParkingLots.some(lot => c >= lot.asphaltMinX && c <= lot.asphaltMaxX && r >= lot.asphaltMinY && r <= lot.asphaltMaxY)) return false;
                 return true;
             });
@@ -4008,7 +4018,10 @@ class LeonidaMap {
                     if ((c >= 179 && c <= 197 && r >= 164 && r <= 180) || (c >= 458 && c <= 481 && r >= 21 && r <= 45) || (c >= 26 && c <= 87 && r >= 149 && r <= 200)) return false;
                     if (Array.isArray(this.streetlights) && this.streetlights.some(sl => Math.hypot(sl.baseX - tr.x, sl.baseY - tr.y) < 24)) return false;
                     if (Array.isArray(this.trafficSignals) && this.trafficSignals.some(ts => Math.hypot(ts.baseX - tr.x, ts.baseY - tr.y) < 24)) return false;
-                    if (Array.isArray(this.curbParkingStrips) && this.curbParkingStrips.some(st => st.c === c && ((r >= st.r0 && r <= st.r1) || (tr.y >= st.yMin - 18 && tr.y <= st.yMax + 18)))) return false;
+                    if (Array.isArray(this.curbParkingStrips) && this.curbParkingStrips.some(st => st.isHorizontal
+                        ? (st.r === r && ((c >= st.c0 && c <= st.c1) || (tr.x >= st.xMin - 18 && tr.x <= st.xMax + 18)))
+                        : (st.c === c && ((r >= st.r0 && r <= st.r1) || (tr.y >= st.yMin - 18 && tr.y <= st.yMax + 18)))
+                    )) return false;
                     if (Array.isArray(this.surfaceParkingLots) && this.surfaceParkingLots.some(lot => c >= lot.asphaltMinX && c <= lot.asphaltMaxX && r >= lot.asphaltMinY && r <= lot.asphaltMaxY)) return false;
                     if (c >= 0 && c < MAP_COLS && r >= 0 && r < MAP_ROWS) {
                         const gt = this.surfaceGround[r * MAP_COLS + c];
@@ -4023,9 +4036,13 @@ class LeonidaMap {
 
             if (Array.isArray(this.viceStreetDetails) && this.viceStreetDetails.length > 0) {
                 this.viceStreetDetails = this.viceStreetDetails.filter(vd => {
+                    if (vd.kind === "BISTRO_STRING") return true;
                     const c = Math.floor(vd.x / TILE_SIZE);
                     const r = Math.floor(vd.y / TILE_SIZE);
-                    if (Array.isArray(this.curbParkingStrips) && this.curbParkingStrips.some(st => st.c === c && ((r >= st.r0 && r <= st.r1) || (vd.y >= st.yMin - 18 && vd.y <= st.yMax + 18)))) return false;
+                    if (Array.isArray(this.curbParkingStrips) && this.curbParkingStrips.some(st => st.isHorizontal
+                        ? (st.r === r && ((c >= st.c0 && c <= st.c1) || (vd.x >= st.xMin - 18 && vd.x <= st.xMax + 18)))
+                        : (st.c !== 444 && st.c === c && ((r >= st.r0 && r <= st.r1) || (vd.y >= st.yMin - 18 && vd.y <= st.yMax + 18)))
+                    )) return false;
                     if (Array.isArray(this.surfaceParkingLots) && this.surfaceParkingLots.some(lot => c >= lot.asphaltMinX && c <= lot.asphaltMaxX && r >= lot.asphaltMinY && r <= lot.asphaltMaxY)) return false;
                     return true;
                 });
@@ -4084,13 +4101,13 @@ class LeonidaMap {
         if (!this.surfaceGround || !this.surfaceLayer) return bays;
 
         const districtLimits = {
-            OCEAN_DRIVE: 145,
-            SOBE_COLLINS_WASH: 185,
-            STAR_VENETIAN: 28,
-            DOWNTOWN_CUBA: 250,
-            HAITI_WYNWOOD: 185,
-            PORT_GELLHORN: 145,
-            LEONIDA_KEYS: 28
+            OCEAN_DRIVE: 255,
+            SOBE_COLLINS_WASH: 265,
+            STAR_VENETIAN: 32,
+            DOWNTOWN_CUBA: 340,
+            HAITI_WYNWOOD: 255,
+            PORT_GELLHORN: 175,
+            LEONIDA_KEYS: 32
         };
         const districtCounts = {
             OCEAN_DRIVE: 0,
@@ -4176,11 +4193,12 @@ class LeonidaMap {
             }
             for (let i = 0; i < czList.length; i++) {
                 const cz = czList[i];
-                if (Math.hypot(cz.x - px, cz.y - py) < Math.max(48, cz.r || 48)) return false;
+                const czR = Math.min(34, cz.r || 32);
+                if (Math.hypot(cz.x - px, cz.y - py) < czR) return false;
             }
             if (Array.isArray(this.interiors)) {
                 for (let i = 0; i < this.interiors.length; i++) {
-                    if (Math.hypot(this.interiors[i].doorX - px, this.interiors[i].doorY - py) < 58) return false;
+                    if (Math.hypot(this.interiors[i].doorX - px, this.interiors[i].doorY - py) < 48) return false;
                 }
             }
             if (Array.isArray(this.stuntRamps)) {
@@ -4220,7 +4238,10 @@ class LeonidaMap {
             }
             if (Array.isArray(this.viceStreetDetails)) {
                 for (let i = 0; i < this.viceStreetDetails.length; i++) {
-                    if (Math.hypot(this.viceStreetDetails[i].x - px, this.viceStreetDetails[i].y - py) < 34) return false;
+                    const vd = this.viceStreetDetails[i];
+                    if (vd.kind === "BISTRO_STRING") continue;
+                    const minR = vd.kind === "CAFE_TABLE" ? 15 : 32;
+                    if (Math.hypot(vd.x - px, vd.y - py) < minR) return false;
                 }
             }
             for (let i = 0; i < payphoneSpots.length; i++) {
@@ -4557,12 +4578,16 @@ class LeonidaMap {
                             }
                         }
                     }
-                    // Never place a curbside parallel bay across the entrance/frontage of an off-street surface parking lot
+                    // Never place a curbside parallel bay across the actual road entrance/frontage of an off-street surface parking lot
+                    // (Courtyard lots behind buildings — e.g. x0 = 439..442 behind Hotel Dixon — must NEVER block Ocean Drive c = 444!)
                     if (Array.isArray(this.surfaceParkingLots)) {
                         for (let li = 0; li < this.surfaceParkingLots.length; li++) {
                             const lot = this.surfaceParkingLots[li];
-                            if (c >= lot.asphaltMinX - 2 && c <= lot.asphaltMaxX + 2 && ry >= lot.asphaltMinY - 1 && ry <= lot.asphaltMaxY + 1) {
-                                return false;
+                            if (ry < lot.asphaltMinY - 1 || ry > lot.asphaltMaxY + 1) continue;
+                            if (c >= lot.asphaltMinX && c <= lot.asphaltMaxX) return false;
+                            if (lot.orientation === "V") {
+                                if (lot.roadSide === "W" && c >= lot.asphaltMinX - 2 && c < lot.asphaltMinX) return false;
+                                if (lot.roadSide === "E" && c > lot.asphaltMaxX && c <= lot.asphaltMaxX + 2) return false;
                             }
                         }
                     }
@@ -4672,7 +4697,9 @@ class LeonidaMap {
                         if (dc < 0 && pairHash < 34) continue;
                         if (pairHash >= 88) continue;
                     } else {
-                        if (pairHash >= 72 && (blockBucket % 3) === 1) continue;
+                        // Keep continuous Art Deco hotel curb parking along iconic South Beach Ocean Drive (r >= 195),
+                        // only leaving occasional un-bayed stretches north of r < 195!
+                        if (effStart < 195 && pairHash >= 82 && (blockBucket % 3) === 1) continue;
                     }
                 } else if (isWideEsplanadeRun) {
                     // On wide mainland plazas/parks (c = 61..274), require >= 3 tiles and stagger left/right so bays feel organic
@@ -4848,6 +4875,226 @@ class LeonidaMap {
             }
         }
 
+        // =========================================================================
+        // 2B) Build East-West Horizontal Cross-Street Curbside Parallel Parking Bays (dc = 0, dr = ±1)
+        //     along eligible commercial cross-streets in Calle Ocho / Little Havana, Wynwood,
+        //     Downtown, and South Beach cross-streets (5th-15th St / Espanola Way vicinity),
+        //     strictly single-sided per block and well clear of intersections & stop-lines!
+        // =========================================================================
+        for (let r = 62; r <= 362; r++) {
+            for (const dr of [1, -1]) {
+                let c = 176;
+                while (c <= 442) {
+                    if (c >= 323 && c <= 414) {
+                        c = 415;
+                        continue;
+                    }
+                    const isEligibleCol = (cx) => {
+                        if (cx < 176 || cx > 442 || (cx >= 323 && cx <= 414)) return false;
+                        if (isProtectedCompound(cx, r)) return false;
+                        if (this.boulevardParkingEsplanadeMask && this.boulevardParkingEsplanadeMask[r * MAP_COLS + cx]) return false;
+                        if (Array.isArray(this.residentialHouses)) {
+                            for (let hi = 0; hi < this.residentialHouses.length; hi++) {
+                                const rh = this.residentialHouses[hi];
+                                const rhC = rh.x !== undefined ? (rh.x / TILE_SIZE) : rh.c;
+                                const rhR = rh.y !== undefined ? (rh.y / TILE_SIZE) : rh.r;
+                                if (Math.abs(cx - rhC) <= 4.8 && Math.abs(r - rhR) <= 6.8) return false;
+                            }
+                        }
+                        if (Array.isArray(this.surfaceParkingLots)) {
+                            for (let li = 0; li < this.surfaceParkingLots.length; li++) {
+                                const lot = this.surfaceParkingLots[li];
+                                if (cx >= lot.asphaltMinX - 1 && cx <= lot.asphaltMaxX + 1 && r >= lot.asphaltMinY - 2 && r <= lot.asphaltMaxY + 2) {
+                                    return false;
+                                }
+                            }
+                        }
+                        const idx = r * MAP_COLS + cx;
+                        const roadIdx = (r + dr) * MAP_COLS + cx;
+                        const road2Idx = (r + 2 * dr) * MAP_COLS + cx;
+                        const backIdx = (r - dr) * MAP_COLS + cx;
+                        if (
+                            this.surfaceGround[idx] !== GROUND_TYPE.PAWEMENT ||
+                            (this.surfaceLayer[idx] || 2) !== 2 ||
+                            this.surfaceGround[roadIdx] !== GROUND_TYPE.ROAD ||
+                            (this.surfaceLayer[roadIdx] || 2) !== 2 ||
+                            this.surfaceGround[road2Idx] !== GROUND_TYPE.ROAD
+                        ) {
+                            return false;
+                        }
+                        const backGt = this.surfaceGround[backIdx];
+                        const backSz = this.surfaceLayer[backIdx] || 2;
+                        const isWideSidewalk = (backGt === GROUND_TYPE.PAWEMENT || backGt === GROUND_TYPE.FIELD) && backSz === 2;
+                        const isUrbanBldg = (backGt === GROUND_TYPE.BUILDING);
+                        if (!isWideSidewalk && !isUrbanBldg) return false;
+                        if (
+                            this.surfaceGround[r * MAP_COLS + (cx - 1)] === GROUND_TYPE.ROAD ||
+                            this.surfaceGround[r * MAP_COLS + (cx + 1)] === GROUND_TYPE.ROAD
+                        ) {
+                            return false;
+                        }
+                        if (this.isStopLineBlock(cx, r + dr)) return false;
+                        const roadBlk = this.getBlockInfo(cx, r + dr, 1);
+                        if (!roadBlk || roadBlk.lid === 25 || roadBlk.lid === 24) return false;
+                        const navRoad = this.getNavigationBlock(cx, r + dr, 2.0);
+                        if (!navRoad || navRoad.groundType !== GROUND_TYPE.ROAD || navRoad.isParkingBay || navRoad.isRailway) return false;
+                        if (navRoad.up || navRoad.down || ((navRoad.left ? 1 : 0) + (navRoad.right ? 1 : 0)) !== 1) return false;
+
+                        const roadEdgeY = (r + (dr > 0 ? 1 : 0)) * TILE_SIZE;
+                        const stallX = (cx + 0.5) * TILE_SIZE;
+                        const stallY = roadEdgeY - dr * 21.0;
+                        return isCleanLotArea(stallX, stallY, this.surfaceLayer[idx] || 2.0);
+                    };
+
+                    if (!isEligibleCol(c)) {
+                        c++;
+                        continue;
+                    }
+                    const runStart = c;
+                    while (c <= 442 && !(c >= 323 && c <= 414) && isEligibleCol(c)) {
+                        c++;
+                    }
+                    const runEnd = c - 1;
+                    const effLen = runEnd - runStart + 1;
+                    if (effLen < 4) continue;
+
+                    const stR0 = dr > 0 ? r : (r - 3);
+                    const colBucket = Math.floor(runStart / 4);
+                    const pairHash = (((stR0 * 19349663) ^ (colBucket * 73856093)) >>> 0) % 100;
+                    const sideHash = (((r * 83492791) ^ (runStart * 2971215073)) >>> 0);
+                    const sideQuota = (runStart >= 415 || (runStart >= 235 && runStart <= 322)) ? 38 : 28;
+                    if (dr > 0 && pairHash >= sideQuota) continue;
+                    if (dr < 0 && (pairHash < 50 || pairHash >= (50 + sideQuota))) continue;
+
+                    const targetTiles = (effLen >= 6) ? 3 : 2;
+                    const offset = Math.floor((effLen - targetTiles) * 0.5);
+                    const c0 = runStart + offset;
+                    const c1 = c0 + targetTiles - 1;
+                    if (
+                        this.surfaceGround[r * MAP_COLS + (c0 - 1)] !== GROUND_TYPE.PAWEMENT ||
+                        this.surfaceGround[r * MAP_COLS + (c1 + 1)] !== GROUND_TYPE.PAWEMENT
+                    ) {
+                        continue;
+                    }
+                    // Never overlap a vertical strip or sit across the street from another horizontal strip!
+                    if (this.curbParkingStrips.some((st) => st.isHorizontal
+                        ? (Math.abs(st.r - r) <= 4 && c0 <= st.c1 + 3 && c1 >= st.c0 - 3)
+                        : (st.c >= c0 - 1 && st.c <= c1 + 1 && r >= st.r0 - 1 && r <= st.r1 + 1)
+                    )) {
+                        continue;
+                    }
+
+                    const navSample = this.getNavigationBlock(c0, r + dr, 2.0);
+                    const baseParkAng = (navSample && navSample.right) ? 0 : Math.PI;
+                    const fwdX = Math.cos(baseParkAng);
+                    const runTiles = c1 - c0 + 1;
+                    const numStalls = (runTiles >= 3) ? 2 : 1;
+                    const stallLen = (numStalls === 2) ? 82.0 : 88.0;
+                    const taperMargin = 13.0;
+                    const totalBayLen = numStalls * stallLen + taperMargin * 2.0;
+                    const spanCenterX = ((c0 + c1 + 1) * 0.5) * TILE_SIZE;
+                    const xMin = spanCenterX - totalBayLen * 0.5;
+                    const xMax = spanCenterX + totalBayLen * 0.5;
+                    const roadEdgeY = (r + (dr > 0 ? 1 : 0)) * TILE_SIZE;
+                    const bayDepth = 40.0;
+                    const carOffsetFromRoadEdge = 21.0;
+                    const surfZ = this.surfaceLayer[r * MAP_COLS + c0] || 2.0;
+                    const adjRoadLid = this.getBlockInfo(c0, r + dr, 1)?.lid || 0;
+                    const darkAsphalt = (adjRoadLid === 2 || adjRoadLid === 75 || adjRoadLid === 81 || adjRoadLid === 82);
+
+                    if (Array.isArray(this.vicePalms)) {
+                        this.vicePalms = this.vicePalms.filter((pm) => !(Math.floor(pm.y / TILE_SIZE) === r && pm.x >= xMin - 18.0 && pm.x <= xMax + 18.0));
+                    }
+                    if (Array.isArray(this.trees)) {
+                        this.trees = this.trees.filter((tr) => !(Math.floor(tr.y / TILE_SIZE) === r && tr.x >= xMin - 18.0 && tr.x <= xMax + 18.0));
+                    }
+
+                    const hasOpenStall = (numStalls === 2) ? ((sideHash % 10) < 4) : false;
+                    const openStallIdx = hasOpenStall ? ((sideHash >>> 7) % numStalls) : -1;
+                    let spawnedInBay = 0;
+                    const pendingBays = [];
+
+                    for (let k = 0; k < numStalls; k++) {
+                        const stallCenterX = (xMin + taperMargin) + (k + 0.5) * stallLen;
+                        const stallCenterY = roadEdgeY - dr * carOffsetFromRoadEdge;
+                        const cx = Math.floor(stallCenterX / TILE_SIZE);
+                        const stallHash = ((((cx + k * 7) * 73856093) ^ (r * 19349663) ^ sideHash) >>> 0);
+                        const jitterX = ((((stallHash >>> 8) & 0xff) / 255.0) - 0.5) * 4.4;
+                        const jitterY = (((stallHash & 0xff) / 255.0) - 0.5) * 2.4;
+                        const jitterAng = ((((stallHash >>> 16) & 0xff) / 255.0) - 0.5) * 0.060;
+                        const carX = stallCenterX + jitterX;
+                        const carY = stallCenterY + jitterY;
+                        const districtKey = classifyDistrict(cx, r) || (cx >= 415 ? "SOBE_COLLINS_WASH" : "DOWNTOWN_CUBA");
+                        const pool = districtSpecs[districtKey] || districtSpecs.DOWNTOWN_CUBA;
+                        const specKey = pool[stallHash % pool.length];
+                        const wantEmpty = (k === openStallIdx) && !(k === numStalls - 1 && spawnedInBay === 0);
+                        const canSpawnCar = !wantEmpty &&
+                            isCleanCurbSpot(stallCenterX, stallCenterY, surfZ) &&
+                            ((districtCounts[districtKey] + spawnedInBay) < districtLimits[districtKey]);
+                        if (canSpawnCar) spawnedInBay++;
+
+                        const hasMeter = ((k % 2) === 0);
+                        const meterX = stallCenterX + fwdX * (stallLen * 0.28);
+                        const meterY = roadEdgeY - dr * (bayDepth + 5.0);
+
+                        pendingBays.push({
+                            c: cx,
+                            r,
+                            dc: 0,
+                            dr,
+                            x: carX,
+                            y: carY,
+                            stallCenterX,
+                            stallCenterY,
+                            stallLen: stallLen - 4.0,
+                            z: surfZ,
+                            angle: baseParkAng + jitterAng,
+                            baseParkAng,
+                            roadEdgeY,
+                            bayDepth,
+                            isHorizontal: true,
+                            emptyStall: !canSpawnCar,
+                            hasMeter,
+                            meterX,
+                            meterY,
+                            stallSeed: stallHash,
+                            districtKey,
+                            specKey
+                        });
+                    }
+
+                    if (spawnedInBay === 0) continue;
+
+                    for (let cx = c0; cx <= c1; cx++) {
+                        const bGt = this.surfaceGround[(r - dr) * MAP_COLS + cx];
+                        if (bGt === GROUND_TYPE.PAWEMENT || bGt === GROUND_TYPE.FIELD) {
+                            this.voxelGrid[(2 * MAP_ROWS + r) * MAP_COLS + cx] = this.roadParkingNavIdx;
+                        }
+                    }
+                    this.curbParkingStrips.push({
+                        isHorizontal: true,
+                        r,
+                        dr,
+                        c0,
+                        c1,
+                        roadEdgeY,
+                        xMin,
+                        xMax,
+                        bayDepth,
+                        z: surfZ,
+                        darkAsphalt,
+                        seed: sideHash
+                    });
+                    for (let k = 0; k < pendingBays.length; k++) {
+                        if (!pendingBays[k].emptyStall) {
+                            districtCounts[pendingBays[k].districtKey]++;
+                        }
+                        bays.push(pendingBays[k]);
+                    }
+                }
+            }
+        }
+
         // Canonical GTA VI Key-Art Ocean Drive Curbside Hero Vehicles (parked in real c=444 recessed bays right by spawn!)
         let bestTulipBay = null, bestTulipDist = Infinity;
         for (let bi = 0; bi < bays.length; bi++) {
@@ -4887,20 +5134,30 @@ class LeonidaMap {
         // Build O(1) spatial indices for recessed curb parking bays & strips (used by dynamic Vehicle AI & Pedestrian AI)
         this.curbParkingBayByRoadTile = new Map();
         this.curbParkingStripByCol = new Map();
+        this.curbParkingStripByRow = new Map();
         if (Array.isArray(this.curbParkingStrips)) {
             for (let si = 0; si < this.curbParkingStrips.length; si++) {
                 const st = this.curbParkingStrips[si];
-                let list = this.curbParkingStripByCol.get(st.c);
-                if (!list) {
-                    list = [];
-                    this.curbParkingStripByCol.set(st.c, list);
+                if (st.isHorizontal) {
+                    let rList = this.curbParkingStripByRow.get(st.r);
+                    if (!rList) {
+                        rList = [];
+                        this.curbParkingStripByRow.set(st.r, rList);
+                    }
+                    rList.push(st);
+                } else {
+                    let list = this.curbParkingStripByCol.get(st.c);
+                    if (!list) {
+                        list = [];
+                        this.curbParkingStripByCol.set(st.c, list);
+                    }
+                    list.push(st);
                 }
-                list.push(st);
             }
         }
         for (let bi = 0; bi < bays.length; bi++) {
             const bay = bays[bi];
-            if (!bay || bay.isLotParked || !bay.emptyStall) continue;
+            if (!bay || bay.isLotParked || bay.isHorizontal || !bay.emptyStall) continue;
             const roadC = bay.c + (bay.dc || 0);
             const roadR = bay.r;
             const rKey = (roadR << 16) | (roadC & 0xffff);
@@ -4943,16 +5200,32 @@ class LeonidaMap {
     }
 
     getCurbParkingStripAt(px, py, margin = 4) {
-        if (!this.curbParkingStripByCol) return null;
-        const c = Math.floor(px / TILE_SIZE);
-        const list = this.curbParkingStripByCol.get(c);
-        if (!list) return null;
-        for (let i = 0; i < list.length; i++) {
-            const st = list[i];
-            if (py >= st.yMin - margin && py <= st.yMax + margin) {
-                const minX = st.dc > 0 ? (st.roadEdgeX - st.bayDepth - margin) : (st.roadEdgeX - margin);
-                const maxX = st.dc > 0 ? (st.roadEdgeX + margin) : (st.roadEdgeX + st.bayDepth + margin);
-                if (px >= minX && px <= maxX) return st;
+        if (this.curbParkingStripByCol) {
+            const c = Math.floor(px / TILE_SIZE);
+            const list = this.curbParkingStripByCol.get(c);
+            if (list) {
+                for (let i = 0; i < list.length; i++) {
+                    const st = list[i];
+                    if (py >= st.yMin - margin && py <= st.yMax + margin) {
+                        const minX = st.dc > 0 ? (st.roadEdgeX - st.bayDepth - margin) : (st.roadEdgeX - margin);
+                        const maxX = st.dc > 0 ? (st.roadEdgeX + margin) : (st.roadEdgeX + st.bayDepth + margin);
+                        if (px >= minX && px <= maxX) return st;
+                    }
+                }
+            }
+        }
+        if (this.curbParkingStripByRow) {
+            const r = Math.floor(py / TILE_SIZE);
+            const rList = this.curbParkingStripByRow.get(r);
+            if (rList) {
+                for (let i = 0; i < rList.length; i++) {
+                    const st = rList[i];
+                    if (px >= st.xMin - margin && px <= st.xMax + margin) {
+                        const minY = st.dr > 0 ? (st.roadEdgeY - st.bayDepth - margin) : (st.roadEdgeY - margin);
+                        const maxY = st.dr > 0 ? (st.roadEdgeY + margin) : (st.roadEdgeY + st.bayDepth + margin);
+                        if (py >= minY && py <= maxY) return st;
+                    }
+                }
             }
         }
         return null;
@@ -6382,8 +6655,8 @@ class LeonidaMap {
             }
             const nextLid1 = this.getBlockInfo(nx, ny, 1)?.lid || 0;
             const isLummusGrass = (nx >= 449 && nx <= 464 && ny >= 46 && ny <= 362 && nextLid1 === 10);
-            // Keep promenade/boardwalk pedestrians on paved walkways (col 448, col 451, and crosswalks), off the decorative grass strip!
-            if (isLummusGrass && !onLummusGrassNow && !isPanic) {
+            // Promenade pedestrians mostly stay on paved walkways (col 447..448), while ~12% stroll into Lummus Park and park strollers walk freely!
+            if (isLummusGrass && !onLummusGrassNow && !isPanic && normSeed >= 0.12) {
                 continue;
             }
             const absDiff = Math.abs(this.normalizeAngleDiff(c.angle, currentAngle));
@@ -6404,15 +6677,6 @@ class LeonidaMap {
                 sidewalkDirs.push(entry);
             } else if (nb.groundType === GROUND_TYPE.ROAD) {
                 roadDirs.push(entry);
-            }
-        }
-
-        // If a pedestrian somehow started on the Lummus Park grass strip (col 449..450), step immediately onto paved promenade (448 or 451)!
-        if (onLummusGrassNow && sidewalkDirs.length > 0) {
-            const pavedExit = sidewalkDirs.filter((d) => !d.isLummusGrass && !d.blocked);
-            if (pavedExit.length > 0) {
-                pavedExit.sort((a, b) => a.absDiff - b.absDiff);
-                return pavedExit[0];
             }
         }
 

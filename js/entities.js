@@ -2214,7 +2214,7 @@ class Vehicle {
             // Exact turn radius by chassis length: 120px City Bus / Coach / Stretch Limo needs rTrack = 24.2px so BOTH inner plane (+13px > 0)
             // AND outer rear overhang (sqrt(35.4^2 + 52.8^2) = 63.5px < 64px) stay 100% inside a 64px road lane without touching sidewalks!
             const vLen = this.w || 62;
-            const rTrack = vLen >= 115 ? 26.8 : (vLen >= 95 ? 28.8 : (vLen >= 75 ? 30.2 : 32.0));
+            const rTrack = vLen >= 115 ? 23.6 : (vLen >= 95 ? 26.8 : (vLen >= 75 ? 29.8 : 32.0));
             const arcTotal = Math.PI * 0.5 * R;
             const sAhead = phi * R + Math.max(8.5, Math.min(13.5, rollSpd * 0.18));
             let aimX, aimY;
@@ -2228,6 +2228,41 @@ class Vehicle {
                 aimY = cy + outDy * (R + extra);
             }
             desiredHeading = Math.atan2(aimY - this.y, aimX - this.x);
+            // Long-wheelbase Rear-Overhang Sidewalk Guard (100..128px Buses, Tankers, Flatbeds & Limos):
+            // Closed-form bound hl*sin(theta) + hw*cos(theta) <= dOuter - 2.0 prevents 53px rear tails from sweeping onto outer curbs!
+            if (vLen >= 96 && map && map.surfaceGround) {
+                const outerBx = laneBlockX - outDx;
+                const outerBy = laneBlockY - outDy;
+                const fwdBx = laneBlockX + inDx;
+                const fwdBy = laneBlockY + inDy;
+                const outerNonRoad = (
+                    (outerBx >= 0 && outerBx < MAP_COLS && outerBy >= 0 && outerBy < MAP_ROWS && map.surfaceGround[outerBy * MAP_COLS + outerBx] !== GROUND_TYPE.ROAD) ||
+                    (outerBx - inDx >= 0 && outerBx - inDx < MAP_COLS && outerBy - inDy >= 0 && outerBy - inDy < MAP_ROWS && map.surfaceGround[(outerBy - inDy) * MAP_COLS + (outerBx - inDx)] !== GROUND_TYPE.ROAD)
+                );
+                const fwdOpenRoad = (fwdBx >= 0 && fwdBx < MAP_COLS && fwdBy >= 0 && fwdBy < MAP_ROWS && map.surfaceGround[fwdBy * MAP_COLS + fwdBx] === GROUND_TYPE.ROAD);
+                if (outerNonRoad && fwdOpenRoad) {
+                    const curbEdgeX = (laneBlockX + (outDx < 0 ? 1 : 0)) * TILE_SIZE;
+                    const curbEdgeY = (laneBlockY + (outDy < 0 ? 1 : 0)) * TILE_SIZE;
+                    const dOuter = outDx !== 0 ? ((curbEdgeX - this.x) * (-outDx)) : ((curbEdgeY - this.y) * (-outDy));
+                    const hl = vLen * 0.45;
+                    const hw = (this.h || 30) * 0.42;
+                    const cornerR = Math.hypot(hl, hw);
+                    if (dOuter > hw + 2.0 && dOuter < cornerR + 2.0) {
+                        const basePhi = Math.atan2(hw, hl);
+                        const ratio = Math.min(1.0, Math.max(-1.0, (dOuter - 2.0) / cornerR));
+                        const maxTheta = Math.max(0.24, Math.asin(ratio) - basePhi);
+                        const turnSign = (inDx * outDy - inDy * outDx) >= 0 ? 1 : -1;
+                        const curTheta = this.normalizeAngle(desiredHeading - entryCard) * turnSign;
+                        if (curTheta > maxTheta) {
+                            desiredHeading = entryCard + turnSign * maxTheta;
+                        }
+                        const bodyTheta = this.normalizeAngle(this.angle - entryCard) * turnSign;
+                        if (bodyTheta > maxTheta) {
+                            desiredHeading = entryCard + turnSign * Math.max(0.18, maxTheta - 0.08);
+                        }
+                    }
+                }
+            }
         } else {
             if (outDx !== 0) {
                 const centerY = (laneBlockY + 0.5) * TILE_SIZE + (outDx > 0 ? pullOff : -pullOff);
@@ -2309,7 +2344,9 @@ class Vehicle {
         if (this.aiFlashHeadlightsTimer > 0) this.aiFlashHeadlightsTimer = Math.max(0, this.aiFlashHeadlightsTimer - dt);
         if (this.aiFilteringTimer > 0) this.aiFilteringTimer = Math.max(0, this.aiFilteringTimer - dt);
         if (this._mergingFromCurbTimer > 0) {
-            this._mergingFromCurbTimer = Math.max(0, this._mergingFromCurbTimer - (Math.abs(this.speed || 0) > 8 ? dt : dt * 0.35));
+            const nextMergeT = this._mergingFromCurbTimer - (Math.abs(this.speed || 0) > 12 ? dt : dt * 0.25);
+            const stillInRecessedBay = Boolean(map && typeof map.isInsideCurbParkingBay === "function" && map.isInsideCurbParkingBay(this.x, this.y, 20));
+            this._mergingFromCurbTimer = stillInRecessedBay ? Math.max(0.45, nextMergeT) : Math.max(0, nextMergeT);
         }
         this.aiTurnSignal = (this.aiHazardStopTimer || 0) > 0 ? 2 : 0;
 
@@ -7098,14 +7135,183 @@ class TrafficManager {
             (window.matchMedia && window.matchMedia("(pointer: coarse)").matches)
         );
         this.isMobile = isMobile;
-        this.genCarsCooldown = isMobile ? 0.72 : 0.55;
-        this.genPedsCooldown = isMobile ? 0.32 : 0.12;
-        this.maxTrafficCars = isMobile ? 16 : 22;
-        this.maxTrafficPeds = isMobile ? 76 : 124;
-        this.carsMaxDistanceBlocks = isMobile ? 6 : 8; // mTrafficGenCarsMaxDistance
-        this.pedsMaxDistanceBlocks = isMobile ? 7 : 9; // mTrafficGenPedsMaxDistance
+        this.genCarsCooldown = isMobile ? 0.52 : 0.35;
+        this.genPedsCooldown = isMobile ? 0.28 : 0.10;
+        this.maxTrafficCars = isMobile ? 18 : 28;
+        this.maxTrafficPeds = isMobile ? 86 : 148;
+        this.carsMaxDistanceBlocks = isMobile ? 4 : 5; // Tight real-Miami active traffic ring around screen
+        this.pedsMaxDistanceBlocks = isMobile ? 5 : 6; // Tight real-Miami active pedestrian ring around screen
         this._spawnPlayerCursor = 0;
         this._trafficSeq = 1;
+    }
+
+    /* ========================================================================
+       REAL-MIAMI ZONE, TIME-OF-DAY & CAMERA-ZOOM DENSITY ENGINE
+       Matches real-world Miami street life zone-by-zone and by live clock hour:
+       - Ocean Drive & South Beach: neon sunset/night peak (18:00-02:45) with supercars, convertibles & bikes
+       - Brickell & Downtown Financial: daytime rush peak (07:00-19:30), calmer late night
+       - Star Island: quiet private billionaire enclave (low car & pedestrian caps, luxury-only fleet)
+       - Venetian Causeway: scenic causeway flow + bikes, 0 heavy semi-trucks/buses (IRL weight limit)
+       - Port of Vice City / PortMiami: freight-dominated semi-trucks, tankers & box vans
+       - Calle Ocho / Little Havana / Wynwood: vibrant street life, muscle cars, vans & neighborhood sedans
+       - Leonida Keys & Overseas Highway: convertibles, campers & Harleys (0 open-water bridge sidewalk crowds)
+       ======================================================================== */
+    getZoneTrafficProfile(camX, camY, onScreenArea = null) {
+        const game = this.game;
+        const renderer = game && game.renderer;
+        const bx = Math.floor((camX || 0) / TILE_SIZE);
+        const by = Math.floor((camY || 0) / TILE_SIZE);
+        const hour = (game && typeof game.worldMinutes === "number")
+            ? ((((game.worldMinutes % 1440) + 1440) % 1440) / 60.0)
+            : 18.0;
+        const zOff = (renderer && typeof renderer.zoomOffsetBlocks === "number")
+            ? Math.max(0, renderer.zoomOffsetBlocks)
+            : 0;
+        const areaSpan = onScreenArea ? Math.max(8, (onScreenArea.maxX - onScreenArea.minX + 1)) : 14;
+        const zoomMul = this.isMobile
+            ? Math.min(1.22, 1.0 + Math.max(zOff / 14.0, Math.max(0, areaSpan - 15) * 0.02))
+            : Math.min(1.42, 1.0 + Math.max(zOff / 10.0, Math.max(0, areaSpan - 15) * 0.032));
+
+        let zoneId = "MAINLAND";
+        let baseCars = (hour >= 7.0 && hour <= 21.5) ? 26 : 16;
+        let basePeds = (hour >= 7.0 && hour <= 21.5) ? 112 : 62;
+        let banHeavyTrucks = false;
+        let maxHeavyNear = 1;
+        let oceanDriveWeight = 1;
+        let cruiseSpeed = 85;
+        let carPool = null;
+
+        if (bx >= 341 && bx <= 364 && by >= 160 && by <= 194) {
+            // Star Island Billionaire Private Enclave
+            zoneId = "STAR_ISLAND";
+            baseCars = (hour >= 8.0 && hour <= 22.0) ? 10 : 6;
+            basePeds = (hour >= 7.0 && hour <= 21.5) ? 22 : 12;
+            banHeavyTrucks = true;
+            maxHeavyNear = 1;
+            cruiseSpeed = 72;
+            carPool = [
+                "VICE_CHEETAH", "PENETRATOR_GT", "STINGER_CABRIO", "TURISMO_CABRIO",
+                "PORKA_TURBO", "SILVER_ROADSTER", "BANSHEE_GT", "GATOR_4X4", "STRETCH_LIMO"
+            ];
+        } else if (bx >= 338 && bx < 408 && by >= 115 && by <= 230) {
+            // Venetian Causeway Scenic Islands & Bridges (strictly 0 semi-trucks/buses!)
+            zoneId = "VENETIAN_CAUSEWAY";
+            baseCars = (hour >= 7.0 && hour <= 22.5) ? 26 : 16;
+            basePeds = (hour >= 6.5 && hour <= 21.5) ? 50 : 24;
+            banHeavyTrucks = true;
+            maxHeavyNear = 0;
+            cruiseSpeed = 84;
+            carPool = [
+                "STINGER_CABRIO", "TURISMO_CABRIO", "PORKA_TURBO", "SILVER_ROADSTER",
+                "COSSIE_RS", "REGAL_SEDAN", "LELAND_SEDAN", "BMX_BIKE", "BMX_BIKE",
+                "E_SCOOTER", "SUPERBIKE", "HARLEY_BIKE", "VICE_CAB", "GATOR_4X4"
+            ];
+        } else if (bx >= 435 && bx <= 476 && by >= 44 && by <= 368) {
+            // Ocean Drive, Lummus Park & South Beach Strip (Peak at sunset & neon night 18:00-02:45!)
+            zoneId = "OCEAN_DRIVE_SOBE";
+            const isNeonNightPeak = (hour >= 18.0 || hour < 2.75);
+            const isBeachDay = (hour >= 9.0 && hour < 18.0);
+            baseCars = isNeonNightPeak ? 35 : (isBeachDay ? 28 : 17);
+            basePeds = isNeonNightPeak ? 156 : (isBeachDay ? 142 : 84);
+            banHeavyTrucks = true;
+            maxHeavyNear = 1;
+            oceanDriveWeight = 8;
+            cruiseSpeed = 72;
+            carPool = [
+                "STINGER_CABRIO", "TURISMO_CABRIO", "VICE_CHEETAH", "PENETRATOR_GT",
+                "BANSHEE_GT", "PORKA_TURBO", "SILVER_ROADSTER", "MINT_STALLION",
+                "TULIP_MUSCLE", "CHALLENGER_RT", "SUPERBIKE", "SUPERBIKE",
+                "HARLEY_BIKE", "BMX_BIKE", "E_SCOOTER", "VICE_CAB", "VICE_CAB",
+                "GATOR_4X4", "STRETCH_LIMO", "COSSIE_RS"
+            ];
+        } else if (bx >= 408 && bx < 435 && by >= 44 && by <= 368) {
+            // Collins Ave, Washington Ave & Espanola Way
+            zoneId = "COLLINS_ESPANOLA";
+            const isActive = (hour >= 8.0 || hour < 2.0);
+            baseCars = isActive ? 32 : 18;
+            basePeds = isActive ? 146 : 78;
+            maxHeavyNear = 2;
+            carPool = [
+                "TURISMO_CABRIO", "STINGER_CABRIO", "PORKA_TURBO", "BANSHEE_GT",
+                "COSSIE_RS", "REGAL_SEDAN", "LELAND_SEDAN", "VICE_CAB", "VICE_CAB",
+                "GATOR_4X4", "SUPERBIKE", "HARLEY_BIKE", "E_SCOOTER", "BMX_BIKE",
+                "CITY_BUS", "TOUR_COACH", "BOXVILLE_VAN", "STRETCH_LIMO"
+            ];
+        } else if (
+            (bx >= 318 && bx <= 370 && by >= 282 && by <= 346) ||
+            (bx >= 34 && bx <= 92 && by >= 200 && by <= 268)
+        ) {
+            // Port of Vice City (PortMiami) & Port Gellhorn Docks — Freight-dominated fleet!
+            zoneId = "VICE_PORT_INDUSTRIAL";
+            const isShift = (hour >= 6.0 && hour <= 19.5);
+            baseCars = isShift ? 26 : 16;
+            basePeds = isShift ? 48 : 26;
+            maxHeavyNear = 6;
+            cruiseSpeed = 78;
+            carPool = [
+                "FLATBED_TRUCK", "FLATBED_TRUCK", "FLATBED_TRUCK", "TANKER_RIG", "TANKER_RIG",
+                "BOXVILLE_VAN", "BOXVILLE_VAN", "BOXVILLE_VAN", "PICKUP_TRUCK", "PICKUP_TRUCK",
+                "GATOR_4X4", "CAMPER_PICKUP", "REGAL_SEDAN", "LELAND_SEDAN"
+            ];
+        } else if (bx >= 265 && bx <= 339 && by >= 100 && by <= 220) {
+            // Brickell & Downtown Financial District — Peak daytime rush, calmer late night!
+            zoneId = "BRICKELL_DOWNTOWN";
+            const isRushDay = (hour >= 7.0 && hour <= 19.5);
+            const isEvening = (hour > 19.5 && hour <= 23.5);
+            baseCars = isRushDay ? 34 : (isEvening ? 24 : 14);
+            basePeds = isRushDay ? 148 : (isEvening ? 102 : 54);
+            maxHeavyNear = 2;
+            carPool = [
+                "REGAL_SEDAN", "REGAL_SEDAN", "LELAND_SEDAN", "COSSIE_RS",
+                "PORKA_TURBO", "BANSHEE_GT", "GATOR_4X4", "GATOR_4X4",
+                "VICE_CAB", "VICE_CAB", "CITY_BUS", "BOXVILLE_VAN",
+                "STRETCH_LIMO", "SUPERBIKE", "E_SCOOTER"
+            ];
+        } else if (bx >= 170 && bx <= 325 && by >= 88 && by <= 296) {
+            // Calle Ocho / Little Havana, Little Haiti & Wynwood Arts District
+            zoneId = "LITTLE_HAVANA_WYNWOOD";
+            const isLively = (hour >= 8.0 || hour < 1.25);
+            baseCars = isLively ? 30 : 17;
+            basePeds = isLively ? 146 : 68;
+            maxHeavyNear = 2;
+            carPool = [
+                "TULIP_MUSCLE", "CHALLENGER_RT", "MINT_STALLION", "FJORD_FASTBACK",
+                "REGAL_SEDAN", "LELAND_SEDAN", "BEETLE_BUG", "MUNDANO_WAGON",
+                "PICKUP_TRUCK", "BOXVILLE_VAN", "HOTDOG_VAN", "VICE_CAB",
+                "HARLEY_BIKE", "SUPERBIKE", "BMX_BIKE", "CITY_BUS"
+            ];
+        } else if (by >= 380) {
+            // Leonida Keys & Overseas Highway
+            zoneId = "LEONIDA_KEYS_HIGHWAY";
+            const isDayTrip = (hour >= 7.5 && hour <= 21.0);
+            baseCars = isDayTrip ? 26 : 15;
+            basePeds = isDayTrip ? 78 : 42;
+            maxHeavyNear = 2;
+            cruiseSpeed = 92;
+            carPool = [
+                "STINGER_CABRIO", "TURISMO_CABRIO", "CAMPER_PICKUP", "CAMPER_PICKUP",
+                "PICKUP_TRUCK", "GATOR_4X4", "HARLEY_BIKE", "HARLEY_BIKE",
+                "MINT_STALLION", "FJORD_FASTBACK", "BEETLE_BUG", "TOUR_COACH"
+            ];
+        }
+
+        const mobileScale = this.isMobile ? 0.68 : 1.0;
+        const maxCars = Math.max(6, Math.round(baseCars * zoomMul * mobileScale));
+        const maxPeds = Math.max(12, Math.round(basePeds * zoomMul * mobileScale));
+        return {
+            zoneId,
+            hour,
+            zoomMul,
+            maxCars,
+            maxPeds,
+            carsRingBlocks: this.carsMaxDistanceBlocks,
+            pedsRingBlocks: this.pedsMaxDistanceBlocks,
+            banHeavyTrucks,
+            maxHeavyNear,
+            oceanDriveWeight,
+            cruiseSpeed,
+            carPool
+        };
     }
 
     chooseDistrictPedSpec(bx, by, isSand = false, map = null, seed = 0) {
@@ -7121,6 +7327,10 @@ class TrafficManager {
         const r2 = (((r1 >>> 7) ^ (bx * 2654435761) ^ (by * 2246822519) ^ (seed * 3266489917)) >>> 0);
         const pickFrom = (arr) => arr[r1 % arr.length];
 
+        const isLummusLawnTile = Boolean(
+            bx >= 449 && bx <= 464 && by >= 46 && by <= 362 &&
+            map && map.surfaceGround && map.surfaceGround[by * MAP_COLS + bx] === GROUND_TYPE.FIELD
+        );
         const decoratePedSpec = (spec) => {
             const gt = spec.g24Type || "civ0";
             if (gt === "vc_jogger" || spec.isJogger) {
@@ -7128,15 +7338,15 @@ class TrafficManager {
                 spec.speed = Math.max(spec.speed || 0, 39 + (r2 % 6));
                 if (!spec.carryProp) spec.carryProp = "JOGGER_GEAR";
             }
-            if (!spec.isJogger && !spec.isRollerblader && !spec.isChild && !isSand && (
+            if (!spec.isJogger && !spec.isRollerblader && !spec.isChild && !isSand && !isLummusLawnTile && (
                 gt === "kid_skater" ||
                 ((gt === "beach_guy_lime" || gt === "beach_guy_yellow" || gt === "surfer_guy" || gt === "g2_civ_redtee" || gt === "g2_civ_blueshorts") && (r2 % 4) === 1)
             )) {
                 spec.isSkateboarder = true;
                 spec.speed = 42 + (r2 % 5);
             } else if (
-                !spec.isJogger && !spec.isRollerblader && !spec.isSkateboarder && !spec.isChild && !isSand &&
-                bx >= 424 && bx <= 449 &&
+                !spec.isJogger && !spec.isRollerblader && !spec.isSkateboarder && !spec.isChild && !isSand && !isLummusLawnTile &&
+                bx >= 424 && bx <= 448 &&
                 (gt === "bikini_cyan" || gt === "bikini_pink" || gt === "g2_civ_pink" || gt === "g2_civ_aqua" || gt === "vc_tourist") &&
                 (r2 % 5) === 2
             ) {
@@ -7248,8 +7458,8 @@ class TrafficManager {
             });
         }
 
-        // 3. Ocean Drive, Lummus Curbside, South Beach & Espanola Way (bx = 408..450, by = 40..370)
-        if (bx >= 408 && bx <= 450 && by >= 40 && by <= 370) {
+        // 3. Ocean Drive, Lummus Park, South Beach & Espanola Way (bx = 408..464, by = 40..370)
+        if (bx >= 408 && bx <= 464 && by >= 40 && by <= 370) {
             const oceanDrivePool = [
                 "bikini_pink", "bikini_cyan", "bikini_yellow", "bikini_red", "bikini_white",
                 "surfer_guy", "beach_guy_red", "beach_guy_yellow", "beach_guy_lime",
@@ -7258,7 +7468,7 @@ class TrafficManager {
                 "kid_beach", "kid_girl_pink"
             ];
             const gType = pickFrom(oceanDrivePool);
-            const isRollerblader = (bx === 448 && (r1 % 5) === 0);
+            const isRollerblader = (!isLummusLawnTile && (bx === 447 || bx === 448) && (r1 % 5) === 0);
             const isChild = gType.startsWith("kid_");
             const isJogger = !isRollerblader && !isChild && (gType === "vc_jogger" || (r1 % 6) === 0);
             return decoratePedSpec({
@@ -7989,17 +8199,20 @@ class TrafficManager {
 
         const viewports = this.getAllHumanPlayerViewports();
         const vp = viewports[this._spawnPlayerCursor % viewports.length];
+        const profile = this.getZoneTrafficProfile(vp.x, vp.y, vp.area);
+        this.maxTrafficCars = profile.maxCars;
+        this.maxTrafficPeds = profile.maxPeds;
 
         if (!isClientSync && this.lastGenCarsTime >= this.genCarsCooldown) {
             this.lastGenCarsTime = 0;
             this.removeOffscreenCars(viewports);
-            this.generateTrafficCars(vp.area, vp.z);
+            this.generateTrafficCars(vp.area, vp.z, vp.x, vp.y, profile);
         }
 
         if (!isClientSync && this.lastGenPedsTime >= this.genPedsCooldown) {
             this.lastGenPedsTime = 0;
             this.removeOffscreenPeds(viewports);
-            this.generateTrafficPeds(vp.area, vp.z, vp.x, vp.y);
+            this.generateTrafficPeds(vp.area, vp.z, vp.x, vp.y, profile);
             this._spawnPlayerCursor = (this._spawnPlayerCursor + 1) % Math.max(1, viewports.length);
         }
     }
@@ -8021,8 +8234,8 @@ class TrafficManager {
         const game = this.game;
         const map = game.map;
         const vps = Array.isArray(viewports) ? viewports : [{ area: viewports }];
-        const minKeep = 24 + (vps.length - 1) * 10;
-        const outerRects = vps.map((vp) => this.expandRect(vp.area, this.carsMaxDistanceBlocks + 2));
+        const minKeep = Math.min(12, Math.max(6, Math.floor((this.maxTrafficCars || 24) * 0.45))) + (vps.length - 1) * 8;
+        const outerRects = vps.map((vp) => this.expandRect(vp.area, this.carsMaxDistanceBlocks + 3));
         const farWreckRects = vps.map((vp) => this.expandRect(vp.area, 48));
         let activeMovingCount = 0;
         for (let k = 0; k < game.vehicles.length; k++) {
@@ -8110,10 +8323,15 @@ class TrafficManager {
         }
     }
 
-    generateTrafficCars(onScreenArea, camZ) {
+    generateTrafficCars(onScreenArea, camZ, refX = null, refY = null, zoneProfile = null) {
         const game = this.game;
         const map = game.map;
-        const outerRect = this.expandRect(onScreenArea, this.carsMaxDistanceBlocks);
+        const pxRef = refX !== null ? refX : (game.renderer ? game.renderer.camX : (game.player ? game.player.x : 0));
+        const pyRef = refY !== null ? refY : (game.renderer ? game.renderer.camY : (game.player ? game.player.y : 0));
+        const profile = zoneProfile || this.getZoneTrafficProfile(pxRef, pyRef, onScreenArea);
+        const targetMaxCars = profile.maxCars;
+        this.maxTrafficCars = targetMaxCars;
+        const outerRect = this.expandRect(onScreenArea, profile.carsRingBlocks || this.carsMaxDistanceBlocks);
 
         // Count active moving traffic cars within outerRect
         let activeTraffic = 0;
@@ -8126,70 +8344,71 @@ class TrafficManager {
                 }
             }
         }
-        if (activeTraffic >= this.maxTrafficCars) return;
+        if (activeTraffic >= targetMaxCars) return;
 
         // Collect candidate road blocks in the offscreen ring (outerRect \ onScreenArea)
+        // Scan EVERY block (bx += 1, by += 1) so 2-lane avenues like Ocean Drive (bx=445 & bx=446) are NEVER skipped!
         const candidates = [];
-        for (let by = outerRect.minY; by <= outerRect.maxY; by += 2) {
-            for (let bx = outerRect.minX; bx <= outerRect.maxX; bx += 2) {
+        const odWeight = profile.oceanDriveWeight || 1;
+        for (let by = outerRect.minY; by <= outerRect.maxY; by += 1) {
+            for (let bx = outerRect.minX; bx <= outerRect.maxX; bx += 1) {
                 if (this.isPointInRect(bx, by, onScreenArea)) continue;
                 if (map.isRestrictedNoTrafficZone && map.isRestrictedNoTrafficZone(bx, by)) continue;
                 const navBlk = map.getNavigationBlock(bx, by, camZ);
                 if (!navBlk || navBlk.groundType !== GROUND_TYPE.ROAD || navBlk.isRailway || navBlk.isParkingBay) continue;
                 if (map.surfaceGround && map.surfaceGround[by * MAP_COLS + bx] !== GROUND_TYPE.ROAD) continue;
-                // 1997 GTA 1 TrafficManager.cpp:368-374 — ONLY spawn on single-direction straight lane blocks (bits === 1), never intersections!
+                // 1997 GTA 1 TrafficManager.cpp:368-374 — ONLY spawn on single-direction straight lane blocks (bits === 1), never intersections or stop-lines!
+                if (map.isStopLineBlock && map.isStopLineBlock(bx, by)) continue;
                 const lidZ1 = map.getBlockInfo ? map.getBlockInfo(bx, by, 1).lid : 0;
                 const bits = (navBlk.up ? 1 : 0) + (navBlk.down ? 1 : 0) + (navBlk.left ? 1 : 0) + (navBlk.right ? 1 : 0);
                 if (bits === 1 && lidZ1 !== 25 && !navBlk.isParkingBay) {
                     const sdx = navBlk.right ? 1 : (navBlk.left ? -1 : 0);
                     const sdy = navBlk.down ? 1 : (navBlk.up ? -1 : 0);
                     const nextLid = map.getBlockInfo ? map.getBlockInfo(bx + sdx, by + sdy, 1).lid : 0;
-                    // Never spawn a cruising 85 px/s car right on a stop-line block immediately entering an intersection!
-                    if (nextLid !== 25) {
-                        candidates.push({ bx, by });
+                    // Never spawn a cruising car right on or immediately before an intersection stop-bar!
+                    if (nextLid !== 25 && !(map.isStopLineBlock && map.isStopLineBlock(bx + sdx, by + sdy))) {
+                        const weight = (odWeight > 1 && (bx === 445 || bx === 446) && by >= 44 && by <= 368) ? odWeight : 1;
+                        for (let w = 0; w < weight; w++) {
+                            candidates.push({ bx, by });
+                        }
                     }
                 }
             }
         }
         if (candidates.length === 0) return;
 
-        const specPool = [
-            "HARLEY_BIKE",
-            "SUPERBIKE",
-            "HARLEY_BIKE",
-            "SUPERBIKE",
-            "VICE_CAB",
-            "BANSHEE_GT",
-            "PENETRATOR_GT",
-            "PORKA_TURBO",
-            "COSSIE_RS",
-            "STINGER_CABRIO",
-            "TURISMO_CABRIO",
-            "MINT_STALLION",
-            "SILVER_ROADSTER",
-            "VICE_CHEETAH",
-            "TULIP_MUSCLE",
-            "CHALLENGER_RT",
-            "FJORD_FASTBACK",
-            "REGAL_SEDAN",
-            "BEETLE_BUG",
-            "MUNDANO_WAGON",
-            "LELAND_SEDAN",
-            "MICRO_KART",
-            "MONSTER_BUGGY",
-            "GATOR_4X4",
-            "PICKUP_TRUCK",
-            "CAMPER_PICKUP",
-            "BOXVILLE_VAN",
-            "HOTDOG_VAN",
-            "STRETCH_LIMO",
-            "CITY_BUS",
-            "TOUR_COACH",
-            "FLATBED_TRUCK",
-            "TANKER_RIG"
+        const defaultPool = [
+            "HARLEY_BIKE", "SUPERBIKE", "BMX_BIKE", "E_SCOOTER", "VICE_CAB",
+            "BANSHEE_GT", "PENETRATOR_GT", "PORKA_TURBO", "COSSIE_RS",
+            "STINGER_CABRIO", "TURISMO_CABRIO", "MINT_STALLION", "SILVER_ROADSTER",
+            "VICE_CHEETAH", "TULIP_MUSCLE", "CHALLENGER_RT", "FJORD_FASTBACK",
+            "REGAL_SEDAN", "BEETLE_BUG", "MUNDANO_WAGON", "LELAND_SEDAN",
+            "GATOR_4X4", "PICKUP_TRUCK", "CAMPER_PICKUP", "BOXVILLE_VAN",
+            "HOTDOG_VAN", "STRETCH_LIMO", "CITY_BUS", "TOUR_COACH",
+            "FLATBED_TRUCK", "TANKER_RIG"
+        ];
+        const venetianSafePool = [
+            "STINGER_CABRIO", "TURISMO_CABRIO", "PORKA_TURBO", "SILVER_ROADSTER",
+            "COSSIE_RS", "REGAL_SEDAN", "LELAND_SEDAN", "BMX_BIKE", "BMX_BIKE",
+            "E_SCOOTER", "SUPERBIKE", "HARLEY_BIKE", "VICE_CAB", "GATOR_4X4"
+        ];
+        const oceanDriveSafePool = [
+            "STINGER_CABRIO", "TURISMO_CABRIO", "VICE_CHEETAH", "PENETRATOR_GT",
+            "BANSHEE_GT", "PORKA_TURBO", "SILVER_ROADSTER", "MINT_STALLION",
+            "TULIP_MUSCLE", "CHALLENGER_RT", "SUPERBIKE", "HARLEY_BIKE",
+            "BMX_BIKE", "E_SCOOTER", "VICE_CAB", "GATOR_4X4", "STRETCH_LIMO"
+        ];
+        const portFreightPool = [
+            "FLATBED_TRUCK", "FLATBED_TRUCK", "FLATBED_TRUCK", "TANKER_RIG", "TANKER_RIG",
+            "BOXVILLE_VAN", "BOXVILLE_VAN", "BOXVILLE_VAN", "PICKUP_TRUCK", "PICKUP_TRUCK",
+            "GATOR_4X4", "CAMPER_PICKUP", "REGAL_SEDAN"
         ];
 
-        for (let attempt = 0; attempt < 8 && candidates.length > 0; attempt++) {
+        const deficit = targetMaxCars - activeTraffic;
+        const maxBatch = deficit >= 6 ? (this.isMobile ? 2 : 3) : (deficit >= 3 ? 2 : 1);
+        let spawnedThisTick = 0;
+
+        for (let attempt = 0; attempt < 14 && candidates.length > 0 && spawnedThisTick < maxBatch; attempt++) {
             const pickIdx = Math.floor(Math.random() * candidates.length);
             const { bx, by } = candidates[pickIdx];
             const dirs = map.getAllowedRoadDirections(bx, by, camZ);
@@ -8210,7 +8429,9 @@ class TrafficManager {
             }
             let occupied = false;
             for (const other of game.vehicles) {
-                const minGap = (other.isStaticParked && !other.driver) ? 42 : 135;
+                const minGap = (other.isStaticParked && !other.driver)
+                    ? 46
+                    : Math.max(126, ((other.w || 60) * 0.5) + 76);
                 if (Math.hypot(other.x - vx, other.y - vy) < minGap) {
                     occupied = true;
                     break;
@@ -8218,36 +8439,56 @@ class TrafficManager {
             }
             if (occupied) continue;
 
+            const onVenetianTile = (bx >= 338 && bx < 408 && by >= 115 && by <= 230);
+            const onOceanDriveTile = (bx >= 444 && bx <= 447 && by >= 44 && by <= 368);
+            const onPortFreightTile = (
+                (bx >= 318 && bx <= 370 && by >= 282 && by <= 346) ||
+                (bx >= 34 && bx <= 92 && by >= 200 && by <= 268)
+            );
+            const localPool = onVenetianTile
+                ? venetianSafePool
+                : (onPortFreightTile
+                    ? portFreightPool
+                    : (onOceanDriveTile ? oceanDriveSafePool : (profile.carPool || defaultPool)));
+
             const vz = map.getHeightAtPixel(vx, vy, 4.0);
             const roadAngle = dirs[Math.floor(Math.random() * dirs.length)].angle;
-            let spec = specPool[Math.floor(Math.random() * specPool.length)];
+            let spec = localPool[Math.floor(Math.random() * localPool.length)];
+            const isHeavyFreightOrBus = (spec === "CITY_BUS" || spec === "TOUR_COACH" || spec === "TANKER_RIG" || spec === "FLATBED_TRUCK");
+            if (isHeavyFreightOrBus && (profile.banHeavyTrucks || onVenetianTile || onOceanDriveTile)) {
+                spec = onOceanDriveTile ? "STINGER_CABRIO" : "REGAL_SEDAN";
+            }
             const isHeavySpec = (spec === "CITY_BUS" || spec === "TOUR_COACH" || spec === "TANKER_RIG" || spec === "FLATBED_TRUCK" || spec === "STRETCH_LIMO");
-            if (isHeavySpec) {
+            const localMaxHeavy = onPortFreightTile ? 6 : (profile.maxHeavyNear !== undefined ? profile.maxHeavyNear : 1);
+            if (isHeavySpec && localMaxHeavy < 6) {
                 const activeHeavyNear = game.vehicles.filter(
                     (ov) => !ov.destroyed && (ov.specKey === "CITY_BUS" || ov.specKey === "TOUR_COACH" || ov.specKey === "TANKER_RIG" || ov.specKey === "FLATBED_TRUCK" || ov.specKey === "STRETCH_LIMO") &&
-                        Math.hypot(ov.x - vx, ov.y - vy) < 1600
+                        Math.hypot(ov.x - vx, ov.y - vy) < 1400
                 ).length;
-                if (activeHeavyNear >= 1) spec = "REGAL_SEDAN";
+                if (activeHeavyNear >= Math.max(1, localMaxHeavy)) {
+                    spec = onOceanDriveTile ? "TURISMO_CABRIO" : "REGAL_SEDAN";
+                }
             }
             if (!this._sessionTag) {
                 this._sessionTag = Math.floor(100 + Math.random() * 900);
             }
+            const initSpeed = onOceanDriveTile ? 72 : (profile.cruiseSpeed || 85);
             const newCar = new Vehicle(`trf_${this._sessionTag}_${++this._trafficSeq}`, spec, vx, vy, roadAngle);
             newCar.z = vz;
             newCar.driver = (spec === "FIRE_TRUCK" || spec === "MEDIC_AMBULANCE") ? "AI_EMERGENCY" : "AI_TRAFFIC";
-            newCar.speed = 85;
-            newCar.vx = Math.cos(roadAngle) * 85;
-            newCar.vy = Math.sin(roadAngle) * 85;
+            newCar.speed = initSpeed;
+            newCar.vx = Math.cos(roadAngle) * initSpeed;
+            newCar.vy = Math.sin(roadAngle) * initSpeed;
             game.vehicles.push(newCar);
-            break;
+            spawnedThisTick++;
         }
     }
 
     removeOffscreenPeds(viewports) {
         const game = this.game;
         const vps = Array.isArray(viewports) ? viewports : [{ area: viewports }];
-        const outerRects = vps.map((vp) => this.expandRect(vp.area, this.pedsMaxDistanceBlocks + 5));
-        const farRects = vps.map((vp) => this.expandRect(vp.area, this.pedsMaxDistanceBlocks + 9));
+        const outerRects = vps.map((vp) => this.expandRect(vp.area, this.pedsMaxDistanceBlocks + 4));
+        const farRects = vps.map((vp) => this.expandRect(vp.area, this.pedsMaxDistanceBlocks + 8));
 
         let corpseCount = 0;
         for (let i = game.peds.length - 1; i >= 0; i--) {
@@ -8303,10 +8544,15 @@ class TrafficManager {
         }
     }
 
-    generateTrafficPeds(onScreenArea, camZ, refX = null, refY = null) {
+    generateTrafficPeds(onScreenArea, camZ, refX = null, refY = null, zoneProfile = null) {
         const game = this.game;
         const map = game.map;
-        const outerRect = this.expandRect(onScreenArea, this.pedsMaxDistanceBlocks);
+        const px = refX !== null ? refX : (game.player ? game.player.x : 0);
+        const py = refY !== null ? refY : (game.player ? game.player.y : 0);
+        const profile = zoneProfile || this.getZoneTrafficProfile(px, py, onScreenArea);
+        const targetMaxPeds = profile.maxPeds;
+        this.maxTrafficPeds = targetMaxPeds;
+        const outerRect = this.expandRect(onScreenArea, profile.pedsRingBlocks || this.pedsMaxDistanceBlocks);
 
         let nearbyPeds = 0;
         let totalAlivePeds = 0;
@@ -8327,19 +8573,17 @@ class TrafficManager {
                 }
             }
         }
-        const maxTotalAlivePeds = this.isMobile ? 155 : 225;
-        if (nearbyPeds >= this.maxTrafficPeds || totalAlivePeds >= maxTotalAlivePeds) return;
+        const maxTotalAlivePeds = this.isMobile ? 165 : 265;
+        if (nearbyPeds >= targetMaxPeds || totalAlivePeds >= maxTotalAlivePeds) return;
 
-        const allowEdgeOnScreen = nearbyPeds < (this.isMobile ? 56 : 92);
-        const px = refX !== null ? refX : (game.player ? game.player.x : 0);
-        const py = refY !== null ? refY : (game.player ? game.player.y : 0);
+        const allowEdgeOnScreen = nearbyPeds < Math.min(Math.max(4, targetMaxPeds - 4), this.isMobile ? 64 : 112);
         this.ensureVicePortWorkCrews(px, py);
         const dirs = [0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5];
-        const needed = Math.min(this.isMobile ? 10 : 18, this.maxTrafficPeds - nearbyPeds);
+        const needed = Math.min(this.isMobile ? 12 : 22, targetMaxPeds - nearbyPeds);
         let spawned = 0;
         const spanX = Math.max(1, outerRect.maxX - outerRect.minX + 1);
         const spanY = Math.max(1, outerRect.maxY - outerRect.minY + 1);
-        const maxProbes = this.isMobile ? 84 : 140;
+        const maxProbes = this.isMobile ? 96 : 165;
 
         for (let attempt = 0; attempt < maxProbes && spawned < needed; attempt++) {
             const bx = outerRect.minX + Math.floor(Math.random() * spanX);
@@ -8351,6 +8595,21 @@ class TrafficManager {
             if (bx >= 56 && bx <= 68 && by >= 76 && by <= 146 && (bx === 56 || bx === 68 || by === 76 || by === 146)) continue;
             if (bx >= 328 && bx <= 363 && by >= 298 && by <= 338) continue;
 
+            // Real Overseas Highway / Seven Mile Bridge rule: 0 city sidewalk crowds on open-water highway bridge decks!
+            if (by >= 378 && map.surfaceGround) {
+                let waterSides = 0;
+                let hasIslandLand = false;
+                for (const [dxW, dyW] of [[-3, 0], [3, 0], [0, -3], [0, 3]]) {
+                    const txW = bx + dxW, tyW = by + dyW;
+                    if (txW >= 1 && txW < MAP_COLS - 1 && tyW >= 1 && tyW < MAP_ROWS - 1) {
+                        const gtW = map.surfaceGround[tyW * MAP_COLS + txW];
+                        if (gtW === GROUND_TYPE.WATER) waterSides++;
+                        else if (gtW === GROUND_TYPE.BUILDING || gtW === GROUND_TYPE.FIELD) hasIslandLand = true;
+                    }
+                }
+                if (waterSides >= 2 && !hasIslandLand) continue;
+            }
+
             const inScreen = this.isPointInRect(bx, by, onScreenArea);
             if (inScreen && !allowEdgeOnScreen) continue;
             const centerPedX = (bx + 0.5) * TILE_SIZE;
@@ -8361,18 +8620,26 @@ class TrafficManager {
             if (!nav) continue;
             const inPrisonYard = (bx >= 57 && bx <= 67 && by >= 77 && by <= 145);
             const isSand = !!(map.coastalSandMask && map.coastalSandMask[by * MAP_COLS + bx] === 1 && nav.groundType === GROUND_TYPE.FIELD);
+            const isLummusLawn = Boolean(
+                !isSand &&
+                bx >= 449 && bx <= 462 && by >= 46 && by <= 362 &&
+                nav.groundType === GROUND_TYPE.FIELD
+            );
             if (
                 nav.groundType !== GROUND_TYPE.PAWEMENT &&
                 !isSand &&
+                !isLummusLawn &&
                 !(nav.groundType === GROUND_TYPE.FIELD && inPrisonYard)
             ) {
                 continue;
             }
+            // Keep Lummus Park grass relaxed (~10% acceptance) so the paved promenade & Art Deco hotel terraces stay densest!
+            if (isLummusLawn && Math.random() >= 0.10) continue;
+
             const col = map.getColumn ? map.getColumn(bx, by) : null;
             if (col && col.length > 1) continue;
             const lid = map.getBlockInfo ? (map.getBlockInfo(bx, by, 1)?.lid || 0) : 0;
             if (lid === 69) continue;
-            if (bx >= 449 && bx <= 464 && lid === 10) continue;
             // Never spawn inside a tiny enclosed sidewalk pocket (they could only pace back and forth)
             if (typeof PedNav !== "undefined" && !PedNav.isGoodSpawnTile(game, bx, by, camZ)) continue;
 
@@ -8410,7 +8677,8 @@ class TrafficManager {
                 const czList = map.objectEngine.clearZones;
                 for (let ci = 0; ci < czList.length; ci++) {
                     const cz = czList[ci];
-                    const czR = Math.min(72, cz.r || 60);
+                    // Tight 22px prop clearance so hotel café terraces & storefronts stay lively with pedestrians!
+                    const czR = Math.min(22, cz.r || 20);
                     const cdx = cz.x - pedX;
                     if (cdx > czR || cdx < -czR) continue;
                     const cdy = cz.y - pedY;

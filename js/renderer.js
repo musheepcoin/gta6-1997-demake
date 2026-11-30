@@ -8096,11 +8096,11 @@ class RetroRenderer {
         this.pushSpriteQuad3D(xPx, yPx, zBlocks, wPx, hPx, angleRad, -1.0, -1.0, -1.0, -1.0, r, g, b, a, drawOrder);
     }
 
-    pushAsphaltBayQuad3D(xPx, yPx, zBlocks, wPx, hPx, isCurbBay = true, dc = 1, drawOrder = 1, darkAsphalt = false) {
+    pushAsphaltBayQuad3D(xPx, yPx, zBlocks, wPx, hPx, isCurbBay = true, dc = 1, drawOrder = 1, darkAsphalt = false, angleRad = 0) {
         const u0 = (isCurbBay && dc < 0) ? -1.5 : -2.5;
         const u1 = (isCurbBay && dc < 0) ? -2.5 : -1.5;
         const modeFlag = isCurbBay ? (darkAsphalt ? 1.5 : 1.0) : 0.25;
-        this.pushSpriteQuad3D(xPx, yPx, zBlocks, wPx, hPx, 0, u0, 0.0, u1, 1.0, modeFlag, wPx, hPx, 1.0, drawOrder);
+        this.pushSpriteQuad3D(xPx, yPx, zBlocks, wPx, hPx, angleRad, u0, 0.0, u1, 1.0, modeFlag, wPx, hPx, 1.0, drawOrder);
     }
 
     // JS mirror of the city shader's districtWear(): 0 = pristine/maintained, 1 = heavily worn (tile coordinates)
@@ -13533,23 +13533,44 @@ class RetroRenderer {
         if (this.map && Array.isArray(this.map.curbParkingStrips)) {
             for (let si = 0; si < this.map.curbParkingStrips.length; si++) {
                 const st = this.map.curbParkingStrips[si];
-                const padCx = st._padCx !== undefined ? st._padCx : (st._padCx = st.roadEdgeX - st.dc * ((st.bayDepth - 8.0) * 0.5));
-                if (padCx < minX - 120 || padCx > maxX + 120 || st.yMax < minY - 60 || st.yMin > maxY + 60) continue;
-                const stripCy = st._stripCy !== undefined ? st._stripCy : (st._stripCy = (st.yMin + st.yMax) * 0.5);
-                const stripH = st._stripH !== undefined ? st._stripH : (st._stripH = st.yMax - st.yMin);
-                const padW = st._padW !== undefined ? st._padW : (st._padW = st.bayDepth + 8.0);
                 const sz = st.z || 2.0;
-                this.pushAsphaltBayQuad3D(
-                    padCx,
-                    stripCy,
-                    sz + 0.012,
-                    padW,
-                    stripH + 4.0,
-                    true,
-                    st.dc,
-                    SPRITE_DRAW_ORDER.TIRE_MARKS,
-                    Boolean(st.darkAsphalt)
-                );
+                if (st.isHorizontal) {
+                    const padCy = st._padCy !== undefined ? st._padCy : (st._padCy = st.roadEdgeY - st.dr * ((st.bayDepth - 8.0) * 0.5));
+                    if (padCy < minY - 120 || padCy > maxY + 120 || st.xMax < minX - 60 || st.xMin > maxX + 60) continue;
+                    const stripCx = st._stripCx !== undefined ? st._stripCx : (st._stripCx = (st.xMin + st.xMax) * 0.5);
+                    const stripW = st._stripW !== undefined ? st._stripW : (st._stripW = st.xMax - st.xMin);
+                    const padH = st._padH !== undefined ? st._padH : (st._padH = st.bayDepth + 8.0);
+                    this.pushAsphaltBayQuad3D(
+                        stripCx,
+                        padCy,
+                        sz + 0.012,
+                        padH,
+                        stripW + 4.0,
+                        true,
+                        st.dr,
+                        SPRITE_DRAW_ORDER.TIRE_MARKS,
+                        Boolean(st.darkAsphalt),
+                        Math.PI * 0.5
+                    );
+                } else {
+                    const padCx = st._padCx !== undefined ? st._padCx : (st._padCx = st.roadEdgeX - st.dc * ((st.bayDepth - 8.0) * 0.5));
+                    if (padCx < minX - 120 || padCx > maxX + 120 || st.yMax < minY - 60 || st.yMin > maxY + 60) continue;
+                    const stripCy = st._stripCy !== undefined ? st._stripCy : (st._stripCy = (st.yMin + st.yMax) * 0.5);
+                    const stripH = st._stripH !== undefined ? st._stripH : (st._stripH = st.yMax - st.yMin);
+                    const padW = st._padW !== undefined ? st._padW : (st._padW = st.bayDepth + 8.0);
+                    this.pushAsphaltBayQuad3D(
+                        padCx,
+                        stripCy,
+                        sz + 0.012,
+                        padW,
+                        stripH + 4.0,
+                        true,
+                        st.dc,
+                        SPRITE_DRAW_ORDER.TIRE_MARKS,
+                        Boolean(st.darkAsphalt),
+                        0
+                    );
+                }
             }
         }
         if (this.map && this.map.objectEngine && Array.isArray(this.map.objectEngine.estateDriveways)) {
@@ -13588,7 +13609,9 @@ class RetroRenderer {
                 const scy = bay.stallCenterY !== undefined ? bay.stallCenterY : bay.y;
                 if (scx < minX - 56 || scx > maxX + 56 || scy < minY - 56 || scy > maxY + 56) continue;
                 const sz = bay.z || 2.0;
-                const stallAng = bay.dc ? (bay.dc > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (bay.angle || 0);
+                const stallAng = bay.dc
+                    ? (bay.dc > 0 ? Math.PI * 0.5 : -Math.PI * 0.5)
+                    : (bay.dr ? ((bay.baseParkAng !== undefined) ? bay.baseParkAng : (bay.dr > 0 ? 0 : Math.PI)) : (bay.angle || 0));
                 const ca = Math.cos(stallAng);
                 const sa = Math.sin(stallAng);
                 const crossAng = stallAng + Math.PI * 0.5;

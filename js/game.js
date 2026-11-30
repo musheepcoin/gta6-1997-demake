@@ -19126,6 +19126,8 @@ class LeonidaGame {
                                 const strip = this.map.getCurbParkingStripAt(centerTx, centerTy, 8);
                                 if (strip && strip.dc) {
                                     ped.targetOffX = -strip.dc * 18;
+                                } else if (strip && strip.dr) {
+                                    ped.targetOffY = -strip.dr * 18;
                                 }
                             }
 

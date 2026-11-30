@@ -62,11 +62,6 @@ const PedNav = (function () {
             if (!nb) return false;
             const gt = nb.groundType;
             if (gt !== GROUND_TYPE.PAWEMENT && gt !== GROUND_TYPE.FIELD) return false;
-            // Lummus Park decorative lawn strip (lid 10) is not a walkway
-            if (x >= 449 && x <= 464 && y >= 46 && y <= 362) {
-                const l1 = map.getBlockInfo(x, y, 1);
-                if (l1 && l1.lid === 10) return false;
-            }
             if (map.isTileBlockedForPed && map.isTileBlockedForPed(x, y, z, null)) return false;
             return true;
         }
@@ -199,11 +194,13 @@ const PedNav = (function () {
 
                 const x = key & 511;
                 const y = key >> 9;
-                const nc1 = cost + 1;
-                if (nc1 <= MAX_COST) {
+                if (cost + 1 <= MAX_COST) {
                     for (let ci = 0; ci < 4; ci++) {
                         const nx = x + CARD[ci].dx, ny = y + CARD[ci].dy;
                         const nk = (ny << 9) | nx;
+                        const isParkLawn = (nx >= 449 && nx <= 464 && ny >= 46 && ny <= 362 && this.map.surfaceGround && this.map.surfaceGround[nk] === GROUND_TYPE.FIELD);
+                        const nc1 = cost + (isParkLawn ? 2 : 1);
+                        if (nc1 > MAX_COST) continue;
                         if (seenStamp[nk] === stamp && distArr[nk] <= nc1) continue;
                         if (hasAvoid && avoid.has(nk) && avoid.get(nk) > now) continue;
                         if (!this.walkable(nx, ny, z)) continue;
