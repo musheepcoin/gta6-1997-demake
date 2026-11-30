@@ -1830,6 +1830,29 @@ class RetroAudioEngine {
         }
     }
 
+    playStuckHornPulse(specKey = null) {
+        if (!this.initialized || this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        if (this._lastStuckHornTime && now - this._lastStuckHornTime < 0.28) return;
+        this._lastStuckHornTime = now;
+        const vehClass = this.getVehicleAudioClass(specKey);
+        const f1 = vehClass === "TRUCK" ? 233.08 : (vehClass === "SUPER" ? 440.0 : 349.23);
+        const f2 = vehClass === "TRUCK" ? 293.66 : (vehClass === "SUPER" ? 554.37 : 436.0);
+        this.playBeep(f1, 0.36, "sawtooth", 0.052);
+        this.playBeep(f2, 0.36, "sawtooth", 0.046);
+    }
+
+    playCarAlarmPulse(_specKey = null) {
+        if (!this.initialized || this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        if (this._lastCarAlarmTime && now - this._lastCarAlarmTime < 0.34) return;
+        this._lastCarAlarmTime = now;
+        this._carAlarmAlt = !this._carAlarmAlt;
+        const hi = this._carAlarmAlt ? 1180 : 880;
+        this.playBeep(hi, 0.16, "square", 0.048);
+        this.playBeep(hi * 0.5, 0.16, "sawtooth", 0.038);
+    }
+
     playBurpOrFart(isFart = undefined) {
         const useFart = isFart !== undefined ? Boolean(isFart) : (Math.random() < 0.5);
         if (!this.initialized || this.muted || !this.ctx) return useFart ? "FART" : "BURP";

@@ -6545,6 +6545,9 @@ class LeonidaGame {
             v.isStaticParked = false;
             v.isCurbParked = false;
             v.lastPlayerDriven = true;
+            if (!v.destroyed && !v.isPolice && !v.isEmergency && !v.waterOnly && !v.isMotorcycle) {
+                v._playerUnlockedWindowTimer = 18.0;
+            }
 
             if (this.net) {
 
@@ -6877,6 +6880,10 @@ class LeonidaGame {
         closest.isStaticParked = false;
         closest.isCurbParked = false;
         closest.lastPlayerDriven = true;
+        closest._playerUnlockedWindowTimer = 0;
+        if ((closest.carAlarmTimer || 0) > 3.2) {
+            closest.carAlarmTimer = 3.2;
+        }
         if (freeSeat === 0 && this.director && typeof this.director.onPlayerEnteredVehicle === "function") {
             this.director.onPlayerEnteredVehicle(closest, Boolean(wasOccupied));
         }
@@ -10931,6 +10938,10 @@ class LeonidaGame {
 
             this.audio.playPedDeath(ped.deathKind || null, Boolean(byPlayer && this.player.inVehicle && !ped.deathKind));
 
+        }
+
+        if (this.director && typeof this.director.onPedestrianDownCashDrop === "function") {
+            this.director.onPedestrianDownCashDrop(ped, Boolean(byPlayer));
         }
 
 
@@ -15416,6 +15427,7 @@ class LeonidaGame {
                         // so AI vehicles never overlap or phase through each other (in-lane or when turning/crossing)!
 
                         if (!a.destroyed && !b.destroyed) {
+                            const aiRelImpact = Math.hypot((b.vx || 0) - (a.vx || 0), (b.vy || 0) - (a.vy || 0));
 
                             // Emergency Corridor Assist: ONLY when a MOVING emergency responder overtakes a SAME-DIRECTION civilian car,
                             // smoothly nudge the civilian car away within its safe lane margin (while still running separation below so hulls NEVER overlap!).
@@ -15535,6 +15547,10 @@ class LeonidaGame {
                                     imp.speed = 0;
                                 }
 
+                            }
+
+                            if ((aiRelImpact >= 44 || a._forceAiArgument || b._forceAiArgument) && this.director && typeof this.director.onEmergentCollision === "function") {
+                                this.director.onEmergentCollision(a, b, aiRelImpact);
                             }
 
                         } else if (liveCar && !liveCar.destroyed) {
@@ -15833,6 +15849,8 @@ class LeonidaGame {
 
                             this.ejectVehicleDriver(aiVictim, "ROAD_RAGE");
 
+                        } else if (this.director && typeof this.director.onEmergentCollision === "function") {
+                            this.director.onEmergentCollision(a, b, inwardImpact);
                         }
 
                     }
@@ -16657,6 +16675,9 @@ class LeonidaGame {
                         ped.angle = Math.atan2(ped.y - p.y, ped.x - p.x);
                     }
                 }
+                continue;
+            }
+            if (ped._emergentOverride && (ped._emergentRole || (ped.filmingViralTimer || 0) > 0 || ped._isFuriousOwner)) {
                 continue;
             }
 
@@ -19740,9 +19761,22 @@ class LeonidaGame {
             }
 
         } else if (!isClientWorldSync) {
-            // Persistent World Logic: when no player in the room is wanted (0★), VCPD cruisers turn off their sirens and resume calm street patrol!
+            // Persistent World Logic: when no player in the room is wanted (0★), VCPD cruisers turn off their sirens and resume calm street patrol
+            // UNLESS they are actively pursuing an ambient AI_CRIMINAL speeder / car thief!
+            const crimPool = this._criminalVehicles || this.vehicles;
             for (const v of this.vehicles) {
                 if (!v.destroyed && v.isPolice) {
+                    let chasingAmbientCrim = Boolean(v._pursuingSpeeder && !v._pursuingSpeeder.destroyed && v._pursuingSpeeder.driver === "AI_CRIMINAL");
+                    if (!chasingAmbientCrim && v.driver === "AI_COP" && Array.isArray(crimPool)) {
+                        for (let ci = 0; ci < crimPool.length; ci++) {
+                            const cv = crimPool[ci];
+                            if (cv && !cv.destroyed && cv.driver === "AI_CRIMINAL" && Math.abs(cv.x - v.x) < 950 && Math.abs(cv.y - v.y) < 950 && Math.hypot(cv.x - v.x, cv.y - v.y) < 950) {
+                                chasingAmbientCrim = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (chasingAmbientCrim) continue;
                     if (v.driver === "AI_COP") {
                         v.driver = "AI_TRAFFIC";
                     }

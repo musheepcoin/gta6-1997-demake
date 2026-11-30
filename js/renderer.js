@@ -11755,7 +11755,7 @@ class RetroRenderer {
                     const sigRad = 4.0 + sigPulse * 11.0;
                     this.pushSolidQuad3D(phX, phY, pz + 0.014, 3.0, 1.8, ped.angle, 0.22, 0.78, 0.98, 0.96, pedDrawOrder);
                     this.pushSolidQuad3D(drawPedX, drawPedY, pz + 0.018, sigRad, sigRad, this.time * 2.4, 0.98, 0.82, 0.12, (1.0 - sigPulse) * 0.45, pedDrawOrder);
-                } else if (!ped.dead && (ped.panicTimer || 0) <= 0 && (ped.carryProp || ped.isJogger || pedType === "vc_jogger")) {
+                } else if (!ped.dead && ((ped.panicTimer || 0) <= 0 || (ped.filmingViralTimer || 0) > 0) && (ped.carryProp || ped.isJogger || pedType === "vc_jogger")) {
                     // Render 3D Carried Pedestrian Items & Athletic Jogger Gear in hands/shoulders!
                     const cProp = ped.carryProp || ((ped.isJogger || pedType === "vc_jogger") ? "JOGGER_GEAR" : null);
                     const pCos = Math.cos(ped.angle);
@@ -11806,14 +11806,15 @@ class RetroRenderer {
                         this.pushSolidQuad3D(cbX, cbY, pz + 0.012, 4.4, 3.4, ped.angle + 0.2, 0.88, 0.68, 0.24, 0.98, pedDrawOrder);
                         this.pushSolidQuad3D(cbX, cbY, pz + 0.014, 3.6, 2.8, ped.angle + 0.2, 0.97, 0.98, 1.0, 0.98, pedDrawOrder);
                     } else if (cProp === "CAMERA") {
-                        // Tourist camera / selfie smartphone held out in front with periodic camera flash!
+                        // Tourist camera / @LeonidaClips smartphone / 911 Plate Inspector held out in front with camera flash!
                         const cmX = drawPedX + pCos * 6.4 - pSin * 1.8;
                         const cmY = drawPedY + pSin * 6.4 + pCos * 1.8;
+                        const isActiveSnap = (ped.filmingViralTimer || 0) > 0 || ped._emergentRole === "INSPECTOR_DRIVER";
                         this.pushSolidQuad3D(cmX, cmY, pz + 0.015, 2.8, 3.6, ped.angle, 0.16, 0.18, 0.22, 0.98, pedDrawOrder);
-                        this.pushSolidQuad3D(cmX, cmY, pz + 0.016, 2.0, 2.8, ped.angle, 0.24, 0.88, 0.98, 0.98, pedDrawOrder);
-                        const flashWave = Math.sin(this.time * 2.2 + (ped.animSeed || 0) * 19.0);
-                        if (flashWave > 0.96) {
-                            this.pushSolidQuad3D(cmX + pCos * 2.5, cmY + pSin * 2.5, pz + 0.022, 9.5, 9.5, this.time * 4.0, 1.0, 0.98, 0.88, 0.88, SPRITE_DRAW_ORDER.HUD_ARROW);
+                        this.pushSolidQuad3D(cmX, cmY, pz + 0.016, 2.0, 2.8, ped.angle, isActiveSnap ? 0.98 : 0.24, isActiveSnap ? 0.42 : 0.88, 0.98, 0.98, pedDrawOrder);
+                        const flashWave = Math.sin(this.time * (isActiveSnap ? 8.5 : 2.2) + (ped.animSeed || 0) * 19.0);
+                        if (flashWave > (isActiveSnap ? 0.72 : 0.96)) {
+                            this.pushSolidQuad3D(cmX + pCos * 2.5, cmY + pSin * 2.5, pz + 0.022, 10.5, 10.5, this.time * 4.0, 1.0, 0.98, 0.88, 0.90, SPRITE_DRAW_ORDER.HUD_ARROW);
                         }
                     } else if (cProp === "PIZZA_STACK") {
                         // Warm square pizza delivery boxes held in front
@@ -12082,6 +12083,23 @@ class RetroRenderer {
                         this.pushSolidQuad3D(cn.x, cn.y, cz + 0.026, 3.2 + beaconPulse * 3.0, 3.2 + beaconPulse * 3.0, this.time * 2.0, 1.0, 0.65, 0.08, 0.55, SPRITE_DRAW_ORDER.HUD_ARROW);
                     }
                 }
+            }
+        }
+
+        // 4A-ter. Physical 3D Dropped Cash Bundles (`game.director.droppedCashBundles`) — Spinning Emerald Banknote Stacks!
+        if (game.director && Array.isArray(game.director.droppedCashBundles) && game.director.droppedCashBundles.length > 0) {
+            const bundles = game.director.droppedCashBundles;
+            for (let bi = 0; bi < bundles.length; bi++) {
+                const cb = bundles[bi];
+                if (!cb || cb.x < minX || cb.x > maxX || cb.y < minY || cb.y > maxY) continue;
+                const bz = (cb.z !== undefined ? cb.z : 2.0) + 0.022 + Math.abs(Math.sin(this.time * 3.8 + (cb.spinPhase || 0))) * 0.018;
+                const spinA = this.time * 2.8 + (cb.spinPhase || 0);
+                const glowR = cb.isDoubleDrop ? 15.5 : 11.5;
+                // Soft emerald/gold aura + crisp 3D dollar bill stack + white paper currency strap
+                this.pushSolidQuad3D(cb.x, cb.y, (cb.z || 2.0) + 0.008, glowR, glowR, spinA * 0.5, cb.isDoubleDrop ? 1.0 : 0.18, 0.92, cb.isDoubleDrop ? 0.22 : 0.45, 0.34, SPRITE_DRAW_ORDER.TIRE_MARKS);
+                this.pushSolidQuad3D(cb.x, cb.y, bz, 8.8, 5.2, spinA, 0.12, 0.72, 0.32, 0.98, SPRITE_DRAW_ORDER.PEDESTRIAN);
+                this.pushSolidQuad3D(cb.x, cb.y, bz + 0.004, 7.2, 3.8, spinA, 0.24, 0.92, 0.46, 0.98, SPRITE_DRAW_ORDER.PEDESTRIAN);
+                this.pushSolidQuad3D(cb.x, cb.y, bz + 0.007, 2.2, 5.2, spinA, 0.96, 0.95, 0.86, 0.98, SPRITE_DRAW_ORDER.PEDESTRIAN);
             }
         }
 
@@ -13133,6 +13151,31 @@ class RetroRenderer {
                 this.pushSolidQuad3D(wx0, wy0, vz + 0.004, 78.0, 62.0, v.angle, wr, wg, wb, washBase * 0.45, SPRITE_DRAW_ORDER.TIRE_MARKS);
                 this.pushSolidQuad3D(wx0, wy0, vz + 0.005, 54.0, 42.0, v.angle, wr, wg, wb, washBase * 0.65, SPRITE_DRAW_ORDER.TIRE_MARKS);
                 this.pushSolidQuad3D(wx0, wy0, vz + 0.006, 32.0, 24.0, v.angle, wr, wg, wb, washBase * 0.9, SPRITE_DRAW_ORDER.TIRE_MARKS);
+            }
+
+            // Emergent Vehicle Cues: Stuck Horn Acoustic Rings (`stuckHornTimer`) & Security Car Alarm Strobes (`carAlarmTimer`)
+            if (!v.destroyed && (v.stuckHornTimer || 0) > 0) {
+                const hoodX = v.x + Math.cos(v.angle) * ((v.w || 52) * 0.26);
+                const hoodY = v.y + Math.sin(v.angle) * ((v.w || 52) * 0.26);
+                const ringP = (this.time * 2.6) % 1.0;
+                const ringSz = 10.0 + ringP * 28.0;
+                this.pushSolidQuad3D(hoodX, hoodY, vz + airZ + 0.028, ringSz, ringSz, this.time * 1.8, 1.0, 0.84, 0.16, (1.0 - ringP) * 0.52, SPRITE_DRAW_ORDER.HUD_ARROW);
+            }
+            if (!v.destroyed && (v.carAlarmTimer || 0) > 0) {
+                const alarmOn = Math.sin(this.time * 15.0) >= 0;
+                if (alarmOn) {
+                    const hl = (v.w || 52) * 0.45;
+                    const hw = (v.h || 24) * 0.36;
+                    const ca = Math.cos(v.angle), sa = Math.sin(v.angle);
+                    this.pushSolidQuad3D(v.x, v.y, vz + 0.005, 68.0, 48.0, v.angle, 1.0, 0.18, 0.24, 0.16 + nfGlobal * 0.12, SPRITE_DRAW_ORDER.TIRE_MARKS);
+                    for (const sx of [-1, 1]) {
+                        for (const sy of [-1, 1]) {
+                            const lx = v.x + ca * (hl * sx) - sa * (hw * sy);
+                            const ly = v.y + sa * (hl * sx) + ca * (hw * sy);
+                            this.pushSolidQuad3D(lx, ly, vz + airZ + 0.020, 6.2, 6.2, v.angle, 1.0, sx > 0 ? 0.78 : 0.18, 0.12, 0.92, SPRITE_DRAW_ORDER.HUD_ARROW);
+                        }
+                    }
+                }
             }
 
             // Tow Truck 3D Hydraulic Wheel-Lift Stinger Cradle, Twin Safety Chains & Taut Braided Winch Cable

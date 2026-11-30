@@ -1772,6 +1772,11 @@ class Vehicle {
             this.applyLocalizedLampDamage(amount, localX, localY, isExplosive, g, hitX, hitY);
         }
 
+        // Parked Luxury/Muscle Car Security Alarm: hitting or shooting an unoccupied alarm-equipped vehicle triggers 4-way strobes + siren + furious owner!
+        if (amount >= 3.5 && this.driver === null && !this.destroyed && g && g.director && typeof g.director.onParkedVehicleHitAlarm === "function") {
+            g.director.onParkedVehicleHitAlarm(this, Boolean(this.damagedByPlayer));
+        }
+
         // Progressive 3D Detachable Car Parts, Shattered Glass & Trim Debris on Impact!
         if (!this.crushesCars && !this.isTank && !this.waterOnly && this.specKey !== "AIRBOAT" && (amount >= 3.2 || isExplosive)) {
             const hpRatio = Math.max(0, this.hp) / Math.max(1, this.maxHp || 200);
@@ -1944,6 +1949,10 @@ class Vehicle {
         this.laidDownSpin = 0;
         this.wobbleTimer = 0;
         this.lastImpactTier = 0;
+        this.stuckHornTimer = 0;
+        this.carAlarmTimer = 0;
+        this.aiClumsyReverseTimer = 0;
+        this.aiRoadRageRamTimer = 0;
         if (this.lampStates) {
             this.lampStates[0] = 0;
             this.lampStates[1] = 0;
@@ -2306,6 +2315,57 @@ class Vehicle {
 
         const curZ = this.z !== undefined ? this.z : 2.0;
         this.aiReverseTimer = 0;
+
+        // Emergent Mechanic 2: Driver slumped on steering wheel after heavy crash -> continuous blaring horn & full stop!
+        if ((this.stuckHornTimer || 0) > 0) {
+            this.stuckHornTimer = Math.max(0, this.stuckHornTimer - dt);
+            this.aiState = "STUCK_HORN";
+            this.aiTurnSignal = 2;
+            this._stuckHornPulseAccum = (this._stuckHornPulseAccum || 0) + dt;
+            if (this._stuckHornPulseAccum >= 0.34) {
+                this._stuckHornPulseAccum = 0;
+                if (game && game.audio && typeof game.audio.playStuckHornPulse === "function" && game.player && Math.hypot(this.x - game.player.x, this.y - game.player.y) < 520) {
+                    game.audio.playStuckHornPulse(this.specKey);
+                }
+            }
+            return { throttle: 0, steer: 0, handbrake: true };
+        }
+
+        // Emergent Mechanic 1C: Clumsy Panic Reverse ("Le Paniqué Maladroit") -> slams reverse lights on and backs up crookedly before peeling out!
+        if ((this.aiClumsyReverseTimer || 0) > 0) {
+            this.aiClumsyReverseTimer = Math.max(0, this.aiClumsyReverseTimer - dt);
+            this.aiState = "REVERSING";
+            this.aiTurnSignal = 2;
+            this.aiReverseTimer = 0.25;
+            if (this.aiClumsyReverseTimer <= 0) {
+                this.aiPanicTimer = Math.max(this.aiPanicTimer || 0, 4.5);
+            }
+            return {
+                throttle: (this.speed || 0) < -85 ? -0.15 : -0.82,
+                steer: this._clumsySteerBias || 0.38,
+                handbrake: false
+            };
+        }
+
+        // Emergent Mechanic 1B: Florida Man Vehicular Road-Rage Rammer -> steers straight back at the player's car while blasting the horn!
+        if ((this.aiRoadRageRamTimer || 0) > 0) {
+            this.aiRoadRageRamTimer = Math.max(0, this.aiRoadRageRamTimer - dt);
+            const rt = this.aiRoadRageTarget;
+            if (rt && !rt.destroyed && Math.hypot(rt.x - this.x, rt.y - this.y) < 420) {
+                this.aiState = "ROAD_RAGE_RAM";
+                if ((this.aiHornCooldown || 0) <= 0) {
+                    this.aiHornCooldown = 0.95;
+                    if (game && game.audio && typeof game.audio.playHorn === "function" && game.player && Math.hypot(this.x - game.player.x, this.y - game.player.y) < 480) {
+                        game.audio.playHorn(false, this.specKey);
+                    }
+                }
+                const ramAng = Math.atan2(rt.y - this.y, rt.x - this.x);
+                return this.steerTowardTargetWithFeelers(dt, map, curZ, ramAng, 0.92, game);
+            } else {
+                this.aiRoadRageRamTimer = 0;
+                this.aiRoadRageTarget = null;
+            }
+        }
 
         // Backing out of a gridlock: reverse straight back along the lane until we reach the previous intersection
         // (or the road behind us is blocked), then re-pick a route that avoids the jammed direction.
@@ -5714,6 +5774,24 @@ class Vehicle {
         }
         if (this.crashCooldown > 0) {
             this.crashCooldown = Math.max(0, this.crashCooldown - dt);
+        }
+        if ((this.carAlarmTimer || 0) > 0) {
+            if (this.destroyed) {
+                this.carAlarmTimer = 0;
+            } else {
+                this.carAlarmTimer = Math.max(0, this.carAlarmTimer - dt);
+                this.aiTurnSignal = 2;
+                this._alarmPulseAccum = (this._alarmPulseAccum || 0) + dt;
+                if (this._alarmPulseAccum >= 0.42) {
+                    this._alarmPulseAccum = 0;
+                    if (game && game.audio && typeof game.audio.playCarAlarmPulse === "function" && game.player && Math.hypot(this.x - game.player.x, this.y - game.player.y) < 520) {
+                        game.audio.playCarAlarmPulse(this.specKey);
+                    }
+                }
+                if (this.carAlarmTimer <= 0 && !this.driver) {
+                    this.aiTurnSignal = 0;
+                }
+            }
         }
 
         // Remote player driven vehicle: pose is updated directly at 60 FPS from remote player state in net.js

@@ -115,6 +115,40 @@ class ViceWorldDirector {
         this.takeoverHypeCooldown = 0;
         this.telemetryOverlayOpen = false;
 
+        // 2D. Emergent Leonida Micro-AI Coordinator State (Isolated Deterministic SplitMix32 PRNG — zero Math.random() drift!)
+        this._emergentRng = 0x51f27a3d;
+        this._cashBundleSeq = 1;
+        this.droppedCashBundles = [];
+        this._spontaneousPursuitCd = 32.0;
+        this._carBoostCd = 0;
+        this._aiArgueCd = 0;
+        this._emergentCrashCd = 0;
+        this._chaosFilmCd = 0;
+        this.alarmEquippedSpecs = new Set([
+            "VICE_CHEETAH", "BANSHEE_GT", "STINGER_CABRIO", "PENETRATOR_GT",
+            "PORKA_TURBO", "TURISMO_CABRIO", "SILVER_ROADSTER", "COSSIE_RS",
+            "CHALLENGER_RT", "MINT_STALLION", "TULIP_MUSCLE", "FJORD_FASTBACK",
+            "STRETCH_LIMO", "LUXURY_SEDAN", "GATOR_4X4", "MONSTER_BUGGY"
+        ]);
+        this.emergentStats = {
+            inspectorDrivers: 0,
+            inspector911Reports: 0,
+            roadRageRammers: 0,
+            clumsyReversers: 0,
+            stuckHorns: 0,
+            carAlarms: 0,
+            furiousOwners: 0,
+            chaosFilmers: 0,
+            cashBundlesDropped: 0,
+            cashBundlesCollectedByPlayer: 0,
+            cashBundlesSnatched: 0,
+            snatcherDoubleDrops: 0,
+            playerCarsBoosted: 0,
+            spontaneousPursuits: 0,
+            aiStreetArguments: 0,
+            copArgumentBreakups: 0
+        };
+
         // 3. Entity Authority & Anti-Teleportation Ledger + Municipal Fleet Ledger + Event Bus
         this.vehicleLedger = new Map(); // vehId -> { lastX, lastY, lastDryX, lastDryY, owner, lastSyncMs, allowSnapUntilMs }
         this.teleportViolations = [];
@@ -393,6 +427,7 @@ class ViceWorldDirector {
                     ped.dead ||
                     ped === ejectedVictim ||
                     ped.kind !== "CIVILIAN" ||
+                    ped.g24Type === "g2_mugger" ||
                     (ped.stunnedTimer || 0) > 0 ||
                     (ped.burnTimer || 0) > 0 ||
                     (ped.electroTimer || 0) > 0 ||
@@ -756,36 +791,155 @@ class ViceWorldDirector {
         if (!g || !g.player || g.player.dead || g.activeInterior || !Array.isArray(g.peds)) return;
         const p = g.player;
         this.viralClipCooldown = Math.max(0, (this.viralClipCooldown || 0) - dt);
+        this._chaosFilmCd = Math.max(0, (this._chaosFilmCd || 0) - dt);
 
         // Tick any bystander currently filming a viral clip
         for (let i = 0; i < g.peds.length; i++) {
             const ped = g.peds[i];
             if (!ped || ped.dead || !((ped.filmingViralTimer || 0) > 0)) continue;
-            if ((ped.stunnedTimer || 0) > 0 || (ped.burnTimer || 0) > 0 || (ped.electroTimer || 0) > 0) {
+            // Safety reflex: if stunned/injured OR a burning/exploding vehicle gets < 52 px, abort filming and flee!
+            let tooCloseDanger = false;
+            let dangerX = p.x, dangerY = p.y;
+            if (Array.isArray(g.vehicles)) {
+                for (let vi = 0; vi < g.vehicles.length; vi++) {
+                    const hv = g.vehicles[vi];
+                    if (!hv) continue;
+                    const isFire = (hv.burnTimer || 0) > 0 || (!hv.destroyed && typeof hv.hp === "number" && hv.hp <= 42 && hv.specKey !== "BMX_BIKE" && hv.specKey !== "E_SCOOTER");
+                    if (isFire && Math.hypot(hv.x - ped.x, hv.y - ped.y) < 52) {
+                        tooCloseDanger = true;
+                        dangerX = hv.x;
+                        dangerY = hv.y;
+                        break;
+                    }
+                }
+            }
+            if ((ped.stunnedTimer || 0) > 0 || (ped.burnTimer || 0) > 0 || (ped.electroTimer || 0) > 0 || tooCloseDanger) {
                 ped.filmingViralTimer = 0;
+                ped._emergentOverride = false;
+                if (ped._hadTempCamera) {
+                    ped.carryProp = ped._prevCarryProp || null;
+                    ped._hadTempCamera = false;
+                }
+                if (tooCloseDanger) {
+                    ped.panicTimer = 4.5;
+                    ped.threatX = dangerX;
+                    ped.threatY = dangerY;
+                    ped.angle = Math.atan2(ped.y - dangerY, ped.x - dangerX);
+                }
                 continue;
+            }
+            ped.panicTimer = 0;
+            ped.speed = 0;
+            ped.carryProp = "CAMERA";
+            const focusPt = ped._filmingFocus || (p.inVehicle ? p.inVehicle : p);
+            if (focusPt && Number.isFinite(focusPt.x) && Number.isFinite(focusPt.y)) {
+                ped.angle = Math.atan2(focusPt.y - ped.y, focusPt.x - ped.x);
             }
             ped.filmingViralTimer -= dt;
             if (ped.filmingViralTimer <= 0) {
+                const wasChaosClip = Boolean(ped._filmingChaosCaption);
+                const customCap = ped._filmingChaosCaption;
                 ped.filmingViralTimer = 0;
+                ped._emergentOverride = false;
+                ped._filmingFocus = null;
+                ped._filmingChaosCaption = null;
+                if (ped._hadTempCamera) {
+                    ped.carryProp = ped._prevCarryProp || null;
+                    ped._hadTempCamera = false;
+                }
                 this.blackboard.totalViralClips = (this.blackboard.totalViralClips || 0) + 1;
-                if (typeof g.addCash === "function") {
+                if (!wasChaosClip && typeof g.addCash === "function") {
                     g.addCash(150, "📱 @LeonidaFeed VIRAL CLIP!", true);
                 }
                 const distTag = String(g.currentDistrict || "VICE CITY").toUpperCase();
                 this.pushLeonidaFeedPost(
                     "@LeonidaClips",
-                    `🔥 Wild street action caught on camera in ${distTag}! #OnlyInLeonida`,
-                    "185K",
+                    customCap || `🔥 Wild street action caught on camera in ${distTag}! #OnlyInLeonida`,
+                    wasChaosClip ? "240K" : "185K",
                     "#f472b6"
                 );
-                if (typeof g.sendPager === "function" && (this.nowMs() - (this._lastViralPagerMs || 0)) > 18000) {
+                if (!wasChaosClip && typeof g.sendPager === "function" && (this.nowMs() - (this._lastViralPagerMs || 0)) > 18000) {
                     this._lastViralPagerMs = this.nowMs();
                     g.sendPager(
                         "📱 @LEONIDAFEED // VIRAL TRENDING",
                         "🔥 A bystander just posted your clip to Leonida Social Feed! +150K views & +$150 Viral Hype bonus!",
                         false
                     );
+                }
+            }
+        }
+
+        // A. Ambient Street Chaos Spectacles (@LeonidaClips Bystanders pulling out phones around fires, car alarms, stuck horns, brawls & pursuits!)
+        if (this._chaosFilmCd <= 0 && Array.isArray(g.vehicles)) {
+            let specFocus = null;
+            let specCaption = null;
+            const distTag = String(g.currentDistrict || "VICE CITY").toUpperCase();
+            for (let vi = 0; vi < g.vehicles.length; vi++) {
+                const cv = g.vehicles[vi];
+                if (!cv) continue;
+                if (Math.abs(cv.x - p.x) > 360 || Math.abs(cv.y - p.y) > 360) continue;
+                if (Math.hypot(cv.x - p.x, cv.y - p.y) > 360) continue;
+                if ((cv.burnTimer || 0) > 0 && !cv.destroyed) {
+                    specFocus = cv;
+                    specCaption = `🔥 Car engulfed in flames in ${distTag}! Nobody calling 911 just filming 💀 #LeonidaClips`;
+                    break;
+                }
+                if ((cv.carAlarmTimer || 0) > 0) {
+                    specFocus = cv;
+                    specCaption = `🚨 Exotic car alarm going crazy in ${distTag}! Owner bout to lose it 😭 #LeonidaClips`;
+                    break;
+                }
+                if ((cv.stuckHornTimer || 0) > 0) {
+                    specFocus = cv;
+                    specCaption = `📢 Driver slumped on the horn blocking traffic in ${distTag}! #OnlyInLeonida`;
+                    break;
+                }
+                if (cv.driver === "AI_CRIMINAL" && !cv.destroyed) {
+                    specFocus = cv;
+                    specCaption = `🚓 High-speed VCPD pursuit ripping through ${distTag}! #LeonidaClips`;
+                    break;
+                }
+            }
+            if (!specFocus) {
+                for (let pi = 0; pi < g.peds.length; pi++) {
+                    const hp = g.peds[pi];
+                    if (!hp || hp.dead || Math.hypot(hp.x - p.x, hp.y - p.y) > 320) continue;
+                    if (hp.kind === "HOSTILE" || hp._emergentRole === "AI_ARGUING_DRIVER") {
+                        specFocus = hp;
+                        specCaption = `🥊 Full-blown Florida road rage in the middle of ${distTag}! #LeonidaClips`;
+                        break;
+                    }
+                }
+            }
+            if (specFocus) {
+                let startedCount = 0;
+                const sz = specFocus.z || 2.0;
+                for (let pi = 0; pi < g.peds.length && startedCount < 2; pi++) {
+                    const ped = g.peds[pi];
+                    if (!ped || ped.dead || ped.kind !== "CIVILIAN" || ped.isChild || ped.isTrafficWarden || ped._emergentRole) continue;
+                    if ((ped.calling911Timer || 0) > 0 || (ped.filmingViralTimer || 0) > 0 || (ped.surrenderTimer || 0) > 0) continue;
+                    const d = Math.hypot(ped.x - specFocus.x, ped.y - specFocus.y);
+                    if (d >= 58 && d <= 215 && this.hasLineOfSight(ped.x, ped.y, specFocus.x, specFocus.y, sz, 34)) {
+                        ped._prevCarryProp = ped.carryProp || null;
+                        ped._hadTempCamera = (ped.carryProp !== "CAMERA");
+                        ped.carryProp = "CAMERA";
+                        ped.panicTimer = 0;
+                        ped._panicCalmCooldown = 8.0;
+                        ped.filmingViralTimer = 2.8;
+                        ped._filmingFocus = specFocus;
+                        ped._filmingChaosCaption = specCaption;
+                        ped._emergentOverride = true;
+                        ped.speed = 0;
+                        ped.angle = Math.atan2(specFocus.y - ped.y, specFocus.x - ped.x);
+                        this.emergentStats.chaosFilmers++;
+                        if (startedCount === 0 && typeof g.addFloatingText === "function") {
+                            g.addFloatingText(ped.x, ped.y - 22, "📱 GOING ON @LEONIDACLIPS!", "#f472b6");
+                        }
+                        startedCount++;
+                    }
+                }
+                if (startedCount > 0) {
+                    this._chaosFilmCd = 11.0;
                 }
             }
         }
@@ -812,10 +966,15 @@ class ViceWorldDirector {
                 for (let gx = gx0; gx <= gx1 && !startedFilming; gx++) {
                     for (let pi = pHead[rowOff | gx]; pi !== undefined && pi !== -1; pi = pNext[pi]) {
                         const ped = g.peds[pi];
-                        if (!ped || ped.dead || ped.kind !== "CIVILIAN" || (ped.calling911Timer || 0) > 0 || (ped.filmingViralTimer || 0) > 0 || (ped.surrenderTimer || 0) > 0) continue;
+                        if (!ped || ped.dead || ped.kind !== "CIVILIAN" || ped._emergentRole || (ped.calling911Timer || 0) > 0 || (ped.filmingViralTimer || 0) > 0 || (ped.surrenderTimer || 0) > 0) continue;
                         const d = Math.hypot(ped.x - px, ped.y - py);
                         if (d > 38 && d < 240 && this.hasLineOfSight(ped.x, ped.y, px, py, pz, 38)) {
+                            ped._prevCarryProp = ped.carryProp || null;
+                            ped._hadTempCamera = (ped.carryProp !== "CAMERA");
+                            ped.carryProp = "CAMERA";
+                            ped.panicTimer = 0;
                             ped.filmingViralTimer = 2.2;
+                            ped._emergentOverride = true;
                             ped.angle = Math.atan2(py - ped.y, px - ped.x);
                             this.viralClipCooldown = 14.0;
                             g.addFloatingText(ped.x, ped.y - 22, "📱 FILMING LEONIDA CLIP!", "#f472b6");
@@ -828,10 +987,15 @@ class ViceWorldDirector {
         } else {
             for (let i = 0; i < g.peds.length; i++) {
                 const ped = g.peds[i];
-                if (!ped || ped.dead || ped.kind !== "CIVILIAN" || (ped.calling911Timer || 0) > 0 || (ped.filmingViralTimer || 0) > 0 || (ped.surrenderTimer || 0) > 0) continue;
+                if (!ped || ped.dead || ped.kind !== "CIVILIAN" || ped._emergentRole || (ped.calling911Timer || 0) > 0 || (ped.filmingViralTimer || 0) > 0 || (ped.surrenderTimer || 0) > 0) continue;
                 const d = Math.hypot(ped.x - px, ped.y - py);
                 if (d > 38 && d < 240 && this.hasLineOfSight(ped.x, ped.y, px, py, pz, 38)) {
+                    ped._prevCarryProp = ped.carryProp || null;
+                    ped._hadTempCamera = (ped.carryProp !== "CAMERA");
+                    ped.carryProp = "CAMERA";
+                    ped.panicTimer = 0;
                     ped.filmingViralTimer = 2.2;
+                    ped._emergentOverride = true;
                     ped.angle = Math.atan2(py - ped.y, px - ped.x);
                     this.viralClipCooldown = 14.0;
                     g.addFloatingText(ped.x, ped.y - 22, "📱 FILMING LEONIDA CLIP!", "#f472b6");
@@ -2108,6 +2272,7 @@ class ViceWorldDirector {
         this.updateFocusMode(dt);
         this.updateSpikeStrips(dt);
         this.updateStreetTakeoverHype(dt);
+        this.updateEmergentStreetLife(dt);
         this.updateNavigableLaneTracker(dt);
         this.autoHealWorldAnomalies();
         if (!Array.isArray(g.vehicles)) return;
@@ -2482,6 +2647,901 @@ class ViceWorldDirector {
         }
 
         return report;
+    }
+
+    /* ========================================================================
+       6. EMERGENT LEONIDA MICRO-AI COORDINATOR (7 Unscripted Street Mechanics)
+       - Isolated SplitMix32 PRNG (`nextEmergentRand`) -> 0 global Math.random() drift!
+       1) 3 Crash-Reaction Driver Archetypes (911 Plate Inspector, Florida Man Rammer, Clumsy Reverser)
+       2) Stuck Horn on Steering Wheel (`stuckHornTimer`) after heavy frontal crashes
+       3) Parked Luxury/Muscle Car Security Alarm (`carAlarmTimer`) + Furious Shop Owner
+       4) @LeonidaClips Chaos Bystanders (handled above in `updateLeonidaViralClips`)
+       5) 3D Dropped Cash Bundles + Opportunistic Snatchers (2x recovery!) + Open-Door Car Thief
+       6) Spontaneous AI-vs-AI Red-Light Speeder & VCPD Hot Pursuit
+       7) Spontaneous AI-vs-AI Fender-Bender Street Argument + VCPD Whistle Breakup
+       ======================================================================== */
+    nextEmergentRand() {
+        let t = (this._emergentRng = (this._emergentRng + 0x6D2B79F5) | 0);
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+
+    onParkedVehicleHitAlarm(v, byPlayer = false) {
+        const g = this.game;
+        if (!g || !v || v.destroyed || v.driver !== null || v.isPolice || v.isEmergency || v.waterOnly || v.isMotorcycle) return false;
+        if (!byPlayer && !v.damagedByPlayer) return false;
+        if ((v.carAlarmTimer || 0) > 0 || (v._carAlarmCooldown || 0) > 0) return false;
+        const isAlarmEquipped = Boolean(v.hasCarAlarm || this.alarmEquippedSpecs.has(v.specKey));
+        if (!isAlarmEquipped) return false;
+        if (g.player && Math.hypot(v.x - g.player.x, v.y - g.player.y) > 480) return false;
+
+        v.carAlarmTimer = 9.5;
+        v._carAlarmCooldown = 28.0;
+        v._alarmPulseAccum = 0;
+        v.aiTurnSignal = 2;
+        v.aiFlashHeadlightsTimer = 9.5;
+        if (!v._furiousOwnerSpawned) {
+            v._furiousOwnerSpawnDelay = 2.2;
+        }
+        this.emergentStats.carAlarms++;
+        if (g.audio && typeof g.audio.playCarAlarmPulse === "function") {
+            g.audio.playCarAlarmPulse(v.specKey);
+        }
+        if (typeof g.addFloatingText === "function") {
+            g.addFloatingText(v.x, v.y - 24, "🚨 CAR ALARM!", "#f43f5e");
+        }
+        this.emitEvent("CAR_ALARM_TRIGGERED", { vehId: v.id, specKey: v.specKey });
+        return true;
+    }
+
+    spawnFuriousCarOwner(v) {
+        const g = this.game;
+        if (!g || !v || v.destroyed || v._furiousOwnerSpawned || !Array.isArray(g.peds) || typeof Pedestrian === "undefined") return null;
+        if (g.peds.length >= 134) return null;
+        const tileSize = (typeof TILE_SIZE !== "undefined") ? TILE_SIZE : 64;
+        const vz = v.z !== undefined ? v.z : 2.0;
+        const vBx = Math.floor(v.x / tileSize);
+        const vBy = Math.floor(v.y / tileSize);
+        let bestX = null;
+        let bestY = null;
+        let bestScore = 999999;
+
+        if (g.map && typeof g.map.getNavigationBlock === "function") {
+            for (let rdy = -3; rdy <= 3; rdy++) {
+                for (let rdx = -3; rdx <= 3; rdx++) {
+                    if (rdx === 0 && rdy === 0) continue;
+                    const bx = vBx + rdx;
+                    const by = vBy + rdy;
+                    const nb = g.map.getNavigationBlock(bx, by, vz);
+                    if (!nb || (typeof GROUND_TYPE !== "undefined" && nb.groundType !== GROUND_TYPE.PAWEMENT && nb.groundType !== GROUND_TYPE.FIELD)) continue;
+                    const cx = (bx + 0.5) * tileSize;
+                    const cy = (by + 0.5) * tileSize;
+                    if (g.map.isWaterAtPixel && g.map.isWaterAtPixel(cx, cy)) continue;
+                    if (g.map.resolveCircleBuildingCollision && g.map.resolveCircleBuildingCollision(cx, cy, 10, vz).hit) continue;
+                    const distV = Math.hypot(cx - v.x, cy - v.y);
+                    if (distV < 34 || distV > 205) continue;
+                    // Bonus if right next to a storefront / solid building facade!
+                    let nearBuildingBonus = 40;
+                    if (g.map.resolveCircleBuildingCollision) {
+                        for (const [ox, oy] of [[34, 0], [-34, 0], [0, 34], [0, -34]]) {
+                            if (g.map.resolveCircleBuildingCollision(cx + ox, cy + oy, 8, vz).hit) {
+                                nearBuildingBonus = 0;
+                                break;
+                            }
+                        }
+                    }
+                    const score = distV + nearBuildingBonus;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestX = cx;
+                        bestY = cy;
+                    }
+                }
+            }
+        }
+        if (bestX === null) {
+            const sideAng = (v.angle || 0) + Math.PI * 0.5;
+            const tx = v.x + Math.cos(sideAng) * 52;
+            const ty = v.y + Math.sin(sideAng) * 52;
+            if (!g.map || !g.map.isWaterAtPixel || !g.map.isWaterAtPixel(tx, ty)) {
+                const col = (g.map && g.map.resolveCircleBuildingCollision) ? g.map.resolveCircleBuildingCollision(tx, ty, 10, vz) : { hit: false };
+                if (!col.hit) {
+                    bestX = tx;
+                    bestY = ty;
+                }
+            }
+        }
+        if (bestX === null) return null;
+
+        v._furiousOwnerSpawned = true;
+        const ownerTypes = ["vc_crockett", "g2_zaibatsu", "vc_tubbs", "vc_cuban"];
+        const gType = ownerTypes[Math.floor(this.nextEmergentRand() * ownerTypes.length)];
+        const targ = g.player || v;
+        const owner = new Pedestrian({
+            x: bestX,
+            y: bestY,
+            z: (g.map && g.map.getHeightAtPixel) ? g.map.getHeightAtPixel(bestX, bestY, vz) : vz,
+            angle: Math.atan2(targ.y - bestY, targ.x - bestX),
+            speed: 94,
+            kind: "HOSTILE",
+            g24Type: gType,
+            shirtColor: "#f43f5e",
+            hp: 56,
+            maxHp: 56,
+            dead: false,
+            panicTimer: 0
+        });
+        owner._isFuriousOwner = true;
+        owner._ownedCar = v;
+        g.peds.push(owner);
+        this.emergentStats.furiousOwners++;
+        if (typeof g.addFloatingText === "function") {
+            g.addFloatingText(bestX, bestY - 22, "🤬 HEY! THAT'S MY RIDE!", "#ef4444");
+        }
+        return owner;
+    }
+
+    onEmergentCollision(a, b, inwardImpact) {
+        const g = this.game;
+        if (!g || !a || !b || a.destroyed || b.destroyed || g.activeInterior) return;
+        const p = g.player;
+        if (!p || p.dead) return;
+
+        // Case A: Player-driven vehicle collides with a 4-wheel AI_TRAFFIC car
+        const playerVeh = a.driver === "PLAYER" ? a : (b.driver === "PLAYER" ? b : null);
+        const aiVeh = playerVeh ? (playerVeh === a ? b : a) : null;
+        if (
+            playerVeh &&
+            aiVeh &&
+            aiVeh.driver === "AI_TRAFFIC" &&
+            !aiVeh.isPolice &&
+            !aiVeh.isEmergency &&
+            !aiVeh.isMotorcycle &&
+            !aiVeh.waterOnly &&
+            !aiVeh.towedByTruck &&
+            p.inVehicle === playerVeh &&
+            (p.ragdollTimer || 0) <= 0 &&
+            (aiVeh._emergentReactCd || 0) <= 0
+        ) {
+            const forced = aiVeh._forceEmergentArchetype || null;
+            if (forced) aiVeh._forceEmergentArchetype = null;
+            const playerMoving = Math.hypot(playerVeh.vx || 0, playerVeh.vy || 0) >= 42;
+            if (!forced && !playerMoving) return;
+
+            // Mechanic 2: Stuck Horn on Steering Wheel after violent crash (`inwardImpact >= 175`)
+            if (forced === "STUCK_HORN" || (!forced && inwardImpact >= 175 && (this._emergentCrashCd || 0) <= 0 && this.nextEmergentRand() < 0.34)) {
+                aiVeh.stuckHornTimer = 3.8 + this.nextEmergentRand() * 1.1;
+                aiVeh._stuckHornPulseAccum = 0;
+                aiVeh.aiTurnSignal = 2;
+                aiVeh._emergentReactCd = 15.0;
+                this._emergentCrashCd = 2.0;
+                this.emergentStats.stuckHorns++;
+                if (g.audio && typeof g.audio.playStuckHornPulse === "function") {
+                    g.audio.playStuckHornPulse(aiVeh.specKey);
+                }
+                if (typeof g.addFloatingText === "function") {
+                    g.addFloatingText(aiVeh.x, aiVeh.y - 24, "📢 HORN STUCK!", "#facc15");
+                }
+                return;
+            }
+
+            // Mechanic 1: 3 Distinct Crash-Reaction Driver Archetypes
+            if (forced || (inwardImpact >= 74 && (this._emergentCrashCd || 0) <= 0 && this.nextEmergentRand() < 0.46)) {
+                const r = this.nextEmergentRand();
+                let arch = forced;
+                if (!arch) {
+                    if (r < 0.34) arch = "CLUMSY_REVERSE";
+                    else if (r < 0.68 || aiVeh.aiAggressive) arch = "ROAD_RAGE_RAM";
+                    else arch = "INSPECTOR";
+                }
+
+                if (arch === "CLUMSY_REVERSE") {
+                    aiVeh.aiClumsyReverseTimer = 1.65;
+                    aiVeh._clumsySteerBias = (this.nextEmergentRand() < 0.5 ? -0.45 : 0.45);
+                    aiVeh.aiTurnSignal = 2;
+                    aiVeh._emergentReactCd = 12.0;
+                    this._emergentCrashCd = 1.8;
+                    this.emergentStats.clumsyReversers++;
+                    if (typeof g.addFloatingText === "function") {
+                        g.addFloatingText(aiVeh.x, aiVeh.y - 24, "😱 PANIC REVERSE!", "#fde047");
+                    }
+                    return;
+                }
+
+                if (arch === "ROAD_RAGE_RAM") {
+                    aiVeh.aiRoadRageRamTimer = 6.8;
+                    aiVeh.aiRoadRageTarget = playerVeh;
+                    aiVeh.aiHornCooldown = 0.05;
+                    aiVeh._emergentReactCd = 16.0;
+                    this._emergentCrashCd = 2.2;
+                    this.emergentStats.roadRageRammers++;
+                    if (g.audio && typeof g.audio.playHorn === "function") {
+                        g.audio.playHorn(false, aiVeh.specKey);
+                    }
+                    if (typeof g.addFloatingText === "function") {
+                        g.addFloatingText(aiVeh.x, aiVeh.y - 24, "🤬 FLORIDA MAN RAMMING BACK!", "#ef4444");
+                    }
+                    return;
+                }
+
+                if (arch === "INSPECTOR" && Array.isArray(g.peds) && g.peds.length < 130 && typeof Pedestrian !== "undefined") {
+                    aiVeh.vx = 0;
+                    aiVeh.vy = 0;
+                    aiVeh.speed = 0;
+                    aiVeh.driver = null;
+                    aiVeh.doorOpenTimer = 0.48;
+                    aiVeh.aiTurnSignal = 2;
+                    aiVeh._emergentReactCd = 20.0;
+                    this._emergentCrashCd = 2.5;
+
+                    const doorPos = typeof aiVeh.getDoorPosition === "function"
+                        ? aiVeh.getDoorPosition(0)
+                        : { x: aiVeh.x - Math.sin(aiVeh.angle) * 24, y: aiVeh.y + Math.cos(aiVeh.angle) * 24 };
+                    const vz = aiVeh.z !== undefined ? aiVeh.z : 2.0;
+                    let spawnX = doorPos.x;
+                    let spawnY = doorPos.y;
+                    if (g.map && g.map.resolveCircleBuildingCollision) {
+                        const c = g.map.resolveCircleBuildingCollision(spawnX, spawnY, 8, vz);
+                        if (c.hit) { spawnX = c.x; spawnY = c.y; }
+                    }
+                    const bumpSign = ((playerVeh.x - aiVeh.x) * Math.cos(aiVeh.angle) + (playerVeh.y - aiVeh.y) * Math.sin(aiVeh.angle)) >= 0 ? 1 : -1;
+                    const inspX = aiVeh.x + Math.cos(aiVeh.angle) * ((aiVeh.w || 54) * 0.52 * bumpSign);
+                    const inspY = aiVeh.y + Math.sin(aiVeh.angle) * ((aiVeh.w || 54) * 0.52 * bumpSign);
+
+                    const inspPed = new Pedestrian({
+                        x: spawnX,
+                        y: spawnY,
+                        z: vz,
+                        angle: Math.atan2(inspY - spawnY, inspX - spawnX),
+                        speed: 52,
+                        kind: "CIVILIAN",
+                        g24Type: "g2_civ_greysuit",
+                        shirtColor: "#38bdf8",
+                        hp: 42,
+                        maxHp: 42,
+                        dead: false,
+                        panicTimer: 0,
+                        exitAnimTimer: 0.28
+                    });
+                    inspPed._emergentRole = "INSPECTOR_DRIVER";
+                    inspPed._emergentOverride = true;
+                    inspPed._homeCar = aiVeh;
+                    inspPed._inspectBumpSign = bumpSign;
+                    inspPed._inspectTargetX = inspX;
+                    inspPed._inspectTargetY = inspY;
+                    inspPed._inspectSuspectVeh = playerVeh;
+                    inspPed._inspectPhase = "WALK_TO_BUMPER";
+                    inspPed._inspectTimer = 2.4;
+                    inspPed.carryProp = "CAMERA";
+                    g.peds.push(inspPed);
+                    this.emergentStats.inspectorDrivers++;
+                    if (typeof g.addFloatingText === "function") {
+                        g.addFloatingText(spawnX, spawnY - 22, "📸 SNAPPING PLATE FOR 911!", "#38bdf8");
+                    }
+                    return;
+                }
+            }
+        }
+
+        // Case B: Mechanic 7 — Spontaneous AI-vs-AI Fender-Bender Street Argument near Player!
+        if (
+            a.driver === "AI_TRAFFIC" &&
+            b.driver === "AI_TRAFFIC" &&
+            !a.isPolice && !b.isPolice &&
+            !a.isEmergency && !b.isEmergency &&
+            !a.isMotorcycle && !b.isMotorcycle &&
+            !a.waterOnly && !b.waterOnly &&
+            !a.towedByTruck && !b.towedByTruck &&
+            Array.isArray(g.peds) && g.peds.length < 126 &&
+            typeof Pedestrian !== "undefined"
+        ) {
+            const forceArg = Boolean(a._forceAiArgument || b._forceAiArgument);
+            if (forceArg) {
+                a._forceAiArgument = false;
+                b._forceAiArgument = false;
+            }
+            const midX = (a.x + b.x) * 0.5;
+            const midY = (a.y + b.y) * 0.5;
+            const distP = Math.hypot(midX - p.x, midY - p.y);
+            if (!forceArg && ((this._aiArgueCd || 0) > 0 || inwardImpact < 44 || distP > 390)) return;
+
+            // Avoid blocking a 4-way arterial intersection box (`lid === 25`) unless explicitly forced in test
+            if (!forceArg && g.map && typeof g.map.getBlockInfo === "function") {
+                const ts = (typeof TILE_SIZE !== "undefined") ? TILE_SIZE : 64;
+                const lidA = g.map.getBlockInfo(Math.floor(a.x / ts), Math.floor(a.y / ts), 1).lid;
+                const lidB = g.map.getBlockInfo(Math.floor(b.x / ts), Math.floor(b.y / ts), 1).lid;
+                if (lidA === 25 || lidB === 25) return;
+            }
+            if (!forceArg && this.nextEmergentRand() >= 0.42) return;
+
+            this._aiArgueCd = 28.0;
+            for (const v of [a, b]) {
+                v.vx = 0; v.vy = 0; v.speed = 0;
+                v.driver = null;
+                v.doorOpenTimer = 0.48;
+                v.aiTurnSignal = 2;
+            }
+            const spawnDriver = (veh, gType, shirt) => {
+                const dPos = typeof veh.getDoorPosition === "function"
+                    ? veh.getDoorPosition(0)
+                    : { x: veh.x - Math.sin(veh.angle) * 24, y: veh.y + Math.cos(veh.angle) * 24 };
+                const vz = veh.z !== undefined ? veh.z : 2.0;
+                let sx = dPos.x, sy = dPos.y;
+                if (g.map && g.map.resolveCircleBuildingCollision) {
+                    const c = g.map.resolveCircleBuildingCollision(sx, sy, 8, vz);
+                    if (c.hit) { sx = c.x; sy = c.y; }
+                }
+                const pd = new Pedestrian({
+                    x: sx, y: sy, z: vz,
+                    angle: Math.atan2(midY - sy, midX - sx),
+                    speed: 48,
+                    kind: "CIVILIAN",
+                    g24Type: gType,
+                    shirtColor: shirt,
+                    hp: 42, maxHp: 42,
+                    dead: false, panicTimer: 0, exitAnimTimer: 0.28
+                });
+                pd._emergentRole = "AI_ARGUING_DRIVER";
+                pd._emergentOverride = true;
+                pd._homeCar = veh;
+                pd._argueSpotX = midX;
+                pd._argueSpotY = midY;
+                pd._argueTimer = 5.4;
+                pd._arguePhase = "ARGUE";
+                g.peds.push(pd);
+                return pd;
+            };
+            const dA = spawnDriver(a, "vc_cuban", "#fb923c");
+            const dB = spawnDriver(b, "g2_civ_redtee", "#facc15");
+            dA._arguePartner = dB;
+            dB._arguePartner = dA;
+            this.emergentStats.aiStreetArguments++;
+            if (typeof g.addFloatingText === "function") {
+                g.addFloatingText(dA.x, dA.y - 22, "🤬 WATCH THE PAINT, BRO!", "#fb923c");
+                g.addFloatingText(dB.x, dB.y - 36, "🤬 LEARN TO DRIVE!", "#fde047");
+            }
+        }
+    }
+
+    onPedestrianDownCashDrop(ped, _byPlayer = false) {
+        const g = this.game;
+        if (!g || !ped || ped.isChild || g.activeInterior) return null;
+        if (g.player && Math.hypot(ped.x - g.player.x, ped.y - g.player.y) > 580) return null;
+        if (g.map && g.map.isWaterAtPixel && g.map.isWaterAtPixel(ped.x, ped.y)) return null;
+
+        let amount = 0;
+        let isDoubleDrop = false;
+        if ((ped._snatchedCash || 0) > 0) {
+            amount = Math.round(ped._snatchedCash * 2);
+            ped._snatchedCash = 0;
+            isDoubleDrop = true;
+            this.emergentStats.snatcherDoubleDrops++;
+        } else {
+            const highCarrier = (
+                ped.kind === "CRIMINAL" ||
+                ped.kind === "HOSTILE" ||
+                ped.g24Type === "g2_zaibatsu" ||
+                ped.g24Type === "vc_tourist" ||
+                ped.g24Type === "vc_crockett" ||
+                ped._forceCashDrop
+            );
+            if (!highCarrier && this.nextEmergentRand() >= 0.52) return null;
+            amount = 40 + Math.floor(this.nextEmergentRand() * 12) * 5;
+        }
+
+        const bundle = {
+            id: `cash_${this._cashBundleSeq++}`,
+            x: ped.x + (this.nextEmergentRand() - 0.5) * 10,
+            y: ped.y + (this.nextEmergentRand() - 0.5) * 10,
+            z: ped.z !== undefined ? ped.z : 2.0,
+            amount,
+            age: 0,
+            life: 30.0,
+            spinPhase: this.nextEmergentRand() * Math.PI * 2,
+            isDoubleDrop
+        };
+        if (g.map && g.map.resolveCircleBuildingCollision) {
+            const c = g.map.resolveCircleBuildingCollision(bundle.x, bundle.y, 7, bundle.z);
+            if (c.hit) { bundle.x = c.x; bundle.y = c.y; }
+        }
+        this.droppedCashBundles.push(bundle);
+        if (this.droppedCashBundles.length > 16) {
+            this.droppedCashBundles.shift();
+        }
+        this.emergentStats.cashBundlesDropped++;
+        if (isDoubleDrop && typeof g.addFloatingText === "function") {
+            g.addFloatingText(bundle.x, bundle.y - 22, `💰 2X STOLEN STASH DROPPED ($${amount})!`, "#4ade80");
+        }
+        return bundle;
+    }
+
+    triggerSpontaneousSpeederPursuit(forceNearPlayer = false) {
+        const g = this.game;
+        if (!g || !g.player || g.player.dead || g.activeInterior || !Array.isArray(g.vehicles) || typeof Vehicle === "undefined") return null;
+        if (!forceNearPlayer && (g.wantedLevel || 0) > 0) return null;
+        const p = g.player;
+
+        // Avoid stacking multiple simultaneous spontaneous pursuits
+        for (let i = 0; i < g.vehicles.length; i++) {
+            const v = g.vehicles[i];
+            if (v && !v.destroyed && v.driver === "AI_CRIMINAL" && v._isSpontaneousSpeeder) return null;
+        }
+
+        let speeder = null;
+        let bestScore = -999999;
+        for (let i = 0; i < g.vehicles.length; i++) {
+            const v = g.vehicles[i];
+            if (!v || v.destroyed || v.driver !== "AI_TRAFFIC" || v.isPolice || v.isEmergency || v.waterOnly || v.towedByTruck || v.isHeavyVehicle) continue;
+            if (v._serverDriven) continue;
+            const d = Math.hypot(v.x - p.x, v.y - p.y);
+            if (!forceNearPlayer && (d < 120 || d > 620)) continue;
+            if (forceNearPlayer && d > 720) continue;
+            const sportyBonus = (this.alarmEquippedSpecs.has(v.specKey) || v.specKey === "SUPERBIKE") ? 220 : 0;
+            const score = sportyBonus - Math.abs(d - 280);
+            if (score > bestScore) {
+                bestScore = score;
+                speeder = v;
+            }
+        }
+        if (!speeder) return null;
+
+        // Find or spawn a pursuing VCPD Cruiser behind the speeder
+        let copUnit = null;
+        let bestCopDist = 520;
+        for (let i = 0; i < g.vehicles.length; i++) {
+            const v = g.vehicles[i];
+            if (!v || v.destroyed || !v.isPolice || (v.driver !== "AI_TRAFFIC" && v.driver !== "AI_COP")) continue;
+            const d = Math.hypot(v.x - speeder.x, v.y - speeder.y);
+            if (d < bestCopDist) {
+                bestCopDist = d;
+                copUnit = v;
+            }
+        }
+
+        if (!copUnit && g.vehicles.length < 44) {
+            const backCos = Math.cos(speeder.angle || 0);
+            const backSin = Math.sin(speeder.angle || 0);
+            const sz = speeder.z !== undefined ? speeder.z : 2.0;
+            for (const backDist of [198, 232, 168]) {
+                const cx = speeder.x - backCos * backDist;
+                const cy = speeder.y - backSin * backDist;
+                if (g.map && g.map.isWaterAtPixel && g.map.isWaterAtPixel(cx, cy)) continue;
+                if (g.map && g.map.isRoadAtPixel && !g.map.isRoadAtPixel(cx, cy)) continue;
+                if (g.map && g.map.resolveCircleBuildingCollision && g.map.resolveCircleBuildingCollision(cx, cy, 16, sz).hit) continue;
+                let clearVeh = true;
+                for (let vi = 0; vi < g.vehicles.length; vi++) {
+                    const ov = g.vehicles[vi];
+                    if (ov && Math.hypot(ov.x - cx, ov.y - cy) < 62) { clearVeh = false; break; }
+                }
+                if (!clearVeh) continue;
+                copUnit = new Vehicle(`vcpd_pursuit_${Date.now()}_${Math.floor(this.nextEmergentRand() * 999)}`, "VCPD_CRUISER", cx, cy, speeder.angle || 0);
+                copUnit.z = (g.map && g.map.getHeightAtPixel) ? g.map.getHeightAtPixel(cx, cy, sz) : sz;
+                this.allowVehicleSnap(copUnit, 500);
+                g.vehicles.push(copUnit);
+                break;
+            }
+        }
+        if (!copUnit) return null;
+
+        speeder.driver = "AI_CRIMINAL";
+        speeder.wasCriminalCar = true;
+        speeder._isSpontaneousSpeeder = true;
+        speeder.aiPanicTimer = 15.0;
+        if (Math.hypot(speeder.vx || 0, speeder.vy || 0) < 120) {
+            speeder.vx = Math.cos(speeder.angle || 0) * 145;
+            speeder.vy = Math.sin(speeder.angle || 0) * 145;
+            speeder.speed = 145;
+        }
+        if (Array.isArray(g._criminalVehicles) && !g._criminalVehicles.includes(speeder)) {
+            g._criminalVehicles.push(speeder);
+        }
+
+        copUnit.driver = "AI_COP";
+        copUnit.sirenActive = true;
+        copUnit.noDeployCooldown = 6.0;
+        copUnit._pursuingSpeeder = speeder;
+
+        this.emergentStats.spontaneousPursuits++;
+        if (typeof g.addFloatingText === "function") {
+            g.addFloatingText(speeder.x, speeder.y - 24, "🏎️ 10-80 RECKLESS SPEEDER — VCPD PURSUIT!", "#38bdf8");
+        }
+        this.emitEvent("SPONTANEOUS_PURSUIT", { speederId: speeder.id, copId: copUnit.id });
+        return { speeder, copUnit };
+    }
+
+    updateEmergentStreetLife(dt) {
+        const g = this.game;
+        if (!g || !g.player || g.activeInterior) return;
+        const p = g.player;
+
+        if (this._emergentCrashCd > 0) this._emergentCrashCd = Math.max(0, this._emergentCrashCd - dt);
+        if (this._carBoostCd > 0) this._carBoostCd = Math.max(0, this._carBoostCd - dt);
+        if (this._aiArgueCd > 0) this._aiArgueCd = Math.max(0, this._aiArgueCd - dt);
+
+        // 1. Spontaneous AI-vs-AI Red-Light Speeder & VCPD Hot Pursuit ambient scheduler
+        if ((g.wantedLevel || 0) === 0 && !p.dead) {
+            this._spontaneousPursuitCd = (this._spontaneousPursuitCd || 0) - dt;
+            if (this._spontaneousPursuitCd <= 0) {
+                this._spontaneousPursuitCd = 68.0 + this.nextEmergentRand() * 24.0;
+                this.triggerSpontaneousSpeederPursuit(false);
+            }
+        }
+
+        // 2. Vehicle-side timers: Parked Car Alarm + Delayed Furious Owner, Unlocked Player Car Window, & Crash React Cooldowns
+        let unlockedPlayerCar = null;
+        if (Array.isArray(g.vehicles)) {
+            for (let i = 0; i < g.vehicles.length; i++) {
+                const v = g.vehicles[i];
+                if (!v) continue;
+                if ((v._emergentReactCd || 0) > 0) v._emergentReactCd = Math.max(0, v._emergentReactCd - dt);
+                if ((v._carAlarmCooldown || 0) > 0) v._carAlarmCooldown = Math.max(0, v._carAlarmCooldown - dt);
+
+                if ((v.carAlarmTimer || 0) > 0) {
+                    if (v.destroyed) {
+                        v.carAlarmTimer = 0;
+                    } else if (typeof v._furiousOwnerSpawnDelay === "number" && v._furiousOwnerSpawnDelay > 0) {
+                        v._furiousOwnerSpawnDelay -= dt;
+                        if (v._furiousOwnerSpawnDelay <= 0) {
+                            v._furiousOwnerSpawnDelay = 0;
+                            this.spawnFuriousCarOwner(v);
+                        }
+                    }
+                }
+
+                if ((v._playerUnlockedWindowTimer || 0) > 0) {
+                    if (v.driver !== null || v.destroyed || v.waterOnly) {
+                        v._playerUnlockedWindowTimer = 0;
+                    } else {
+                        v._playerUnlockedWindowTimer = Math.max(0, v._playerUnlockedWindowTimer - dt);
+                        const dPl = Math.hypot(v.x - p.x, v.y - p.y);
+                        if (!unlockedPlayerCar && !p.inVehicle && dPl >= 56 && dPl <= 295) {
+                            unlockedPlayerCar = v;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Open-Door Car Thief Recruitment (when player walks >= 56 px away from their unlocked desirable car!)
+        if (unlockedPlayerCar && (this._carBoostCd || 0) <= 0 && Array.isArray(g.peds)) {
+            let alreadyAssigned = false;
+            for (let i = 0; i < g.peds.length; i++) {
+                const pd = g.peds[i];
+                if (pd && !pd.dead && pd._emergentRole === "OPEN_DOOR_THIEF" && pd._stealTargetVeh === unlockedPlayerCar) {
+                    alreadyAssigned = true;
+                    break;
+                }
+            }
+            if (!alreadyAssigned) {
+                for (let i = 0; i < g.peds.length; i++) {
+                    const pd = g.peds[i];
+                    if (!pd || pd.dead || pd.kind !== "CIVILIAN" || pd.isChild || pd.isTrafficWarden || pd._emergentRole || pd._emergentOverride) continue;
+                    if ((pd.calling911Timer || 0) > 0 || (pd.surrenderTimer || 0) > 0 || (pd.stunnedTimer || 0) > 0) continue;
+                    const isBoldOpportunist = Boolean(
+                        pd._forceOpenDoorThief ||
+                        pd.g24Type === "g2_mugger" ||
+                        pd.g24Type === "gang" ||
+                        pd.personality === "STREET"
+                    );
+                    if (!isBoldOpportunist) continue;
+                    const dv = Math.hypot(pd.x - unlockedPlayerCar.x, pd.y - unlockedPlayerCar.y);
+                    if (dv < 175) {
+                        pd._emergentRole = "OPEN_DOOR_THIEF";
+                        pd._emergentOverride = true;
+                        pd._stealTargetVeh = unlockedPlayerCar;
+                        pd.panicTimer = 0;
+                        if (typeof g.addFloatingText === "function") {
+                            g.addFloatingText(pd.x, pd.y - 20, "👀 HEY, DOORS UNLOCKED...", "#facc15");
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 4. Dropped 3D Cash Bundles: Player Pickup & Opportunistic Street Snatcher Recruitment
+        if (this.droppedCashBundles.length > 0) {
+            for (let bi = this.droppedCashBundles.length - 1; bi >= 0; bi--) {
+                const b = this.droppedCashBundles[bi];
+                b.age = (b.age || 0) + dt;
+                b.life -= dt;
+                if (b.life <= 0) {
+                    this.droppedCashBundles.splice(bi, 1);
+                    continue;
+                }
+                const dPlayer = (!p.dead && !p.inVehicle) ? Math.hypot(p.x - b.x, p.y - b.y) : 9999;
+                if (dPlayer < 24) {
+                    if (typeof g.addCash === "function") {
+                        g.addCash(b.amount, b.isDoubleDrop ? "💰 2X STOLEN STASH!" : "💵 STREET CASH", true);
+                    } else {
+                        g.score = (g.score || 0) + b.amount;
+                    }
+                    if (g.audio && typeof g.audio.playPickup === "function") {
+                        g.audio.playPickup();
+                    }
+                    this.emergentStats.cashBundlesCollectedByPlayer++;
+                    this.droppedCashBundles.splice(bi, 1);
+                    continue;
+                }
+
+                // Recruit a nearby opportunistic civilian/mugger to sprint and snatch the cash if unguarded!
+                if (b.age > 0.20 && dPlayer > 28 && !b._snatcherPed && Array.isArray(g.peds)) {
+                    for (let pi = 0; pi < g.peds.length; pi++) {
+                        const pd = g.peds[pi];
+                        if (!pd || pd.dead || pd.kind !== "CIVILIAN" || pd.isChild || pd.isTrafficWarden || pd._emergentRole || pd._emergentOverride) continue;
+                        if ((pd.calling911Timer || 0) > 0 || (pd.surrenderTimer || 0) > 0 || (pd.stunnedTimer || 0) > 0) continue;
+                        const greedy = Boolean(
+                            b.age > 1.6 ||
+                            pd.g24Type === "g2_mugger" ||
+                            pd.g24Type === "gang" ||
+                            pd.personality === "STREET" ||
+                            pd.personality === "BRAVE"
+                        );
+                        if (!greedy) continue;
+                        const dp = Math.hypot(pd.x - b.x, pd.y - b.y);
+                        if (dp < 155) {
+                            pd._emergentRole = "CASH_SNATCHER";
+                            pd._emergentOverride = true;
+                            pd._targetBundle = b;
+                            pd.panicTimer = 0;
+                            b._snatcherPed = pd;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Tick Active Emergent Pedestrian Actors (Inspector, Arguing Drivers, Cash Snatcher, Open-Door Car Thief, Furious Owner Reboard)
+        if (!Array.isArray(g.peds)) return;
+        const moveEmergentPed = (ped, tx, ty, spd, ignoreVeh = null) => {
+            const aim = (typeof g.steerPedWithObstacleFeelers === "function")
+                ? g.steerPedWithObstacleFeelers(ped, tx, ty, ignoreVeh)
+                : Math.atan2(ty - ped.y, tx - ped.x);
+            ped.angle = aim;
+            ped.speed = spd;
+            ped.x += Math.cos(aim) * spd * dt;
+            ped.y += Math.sin(aim) * spd * dt;
+            if (g.map && g.map.resolveCircleBuildingCollision) {
+                const bc = g.map.resolveCircleBuildingCollision(ped.x, ped.y, 8, ped.z || 2.0);
+                if (bc.hit) { ped.x = bc.x; ped.y = bc.y; }
+            }
+            if (typeof g.resolveCircleVehicleCollision === "function") {
+                const vc = g.resolveCircleVehicleCollision(ped.x, ped.y, 7.5, ped.z || 2.0, ignoreVeh);
+                if (vc.hit) { ped.x = vc.x; ped.y = vc.y; }
+            }
+            if (g.map && g.map.getHeightAtPixel) {
+                ped.z = g.map.getHeightAtPixel(ped.x, ped.y, ped.z || 2.0);
+            }
+        };
+
+        for (let i = 0; i < g.peds.length; i++) {
+            const ped = g.peds[i];
+            if (!ped || ped.dead) continue;
+
+            // 5A. Furious Car Owner reclaims his car if player fled (> 250 px) and car is unoccupied
+            if (ped._isFuriousOwner && ped._ownedCar && !ped._ownedCar.destroyed && ped._ownedCar.driver === null) {
+                const dPl = Math.hypot(p.x - ped.x, p.y - ped.y);
+                if (dPl > 250) {
+                    const car = ped._ownedCar;
+                    const dc = Math.hypot(car.x - ped.x, car.y - ped.y);
+                    if (dc < Math.max(40, (car.w || 48) * 0.52 + 10)) {
+                        car.driver = "AI_TRAFFIC";
+                        car.carAlarmTimer = 0;
+                        car.aiTurnSignal = 0;
+                        car.doorOpenTimer = 0.44;
+                        ped._boardedVehicle = true;
+                        ped.dead = true;
+                        continue;
+                    }
+                    ped.kind = "CIVILIAN";
+                    ped._emergentOverride = true;
+                    moveEmergentPed(ped, car.x, car.y, 84, car);
+                    continue;
+                }
+            }
+
+            const role = ped._emergentRole;
+            if (!role) continue;
+
+            // Abort any civilian emergent role if stunned, burning, electrocuted, or hurt
+            const threatenedByPlayerGun = Boolean(
+                !p.dead && !p.inVehicle && p.weapon && p.weapon !== "FIST" &&
+                (g.input && (g.input.shoot || (p.weaponDrawnTimer || 0) > 0.2)) &&
+                Math.hypot(p.x - ped.x, p.y - ped.y) < 96
+            );
+            if ((ped.stunnedTimer || 0) > 0 || (ped.burnTimer || 0) > 0 || (ped.electroTimer || 0) > 0 || ped.hp < (ped.maxHp || 40) || (role === "INSPECTOR_DRIVER" && threatenedByPlayerGun)) {
+                if (ped._targetBundle && ped._targetBundle._snatcherPed === ped) ped._targetBundle._snatcherPed = null;
+                ped._emergentRole = null;
+                ped._emergentOverride = false;
+                if (role === "INSPECTOR_DRIVER") ped.carryProp = null;
+                ped.panicTimer = 5.0;
+                ped.threatX = p.x;
+                ped.threatY = p.y;
+                ped.angle = Math.atan2(ped.y - p.y, ped.x - p.x);
+                continue;
+            }
+
+            if (role === "INSPECTOR_DRIVER") {
+                const car = ped._homeCar;
+                if (!car || car.destroyed || (car.driver !== null && car.driver !== "AI_TRAFFIC")) {
+                    ped._emergentRole = null;
+                    ped._emergentOverride = false;
+                    ped.carryProp = null;
+                    continue;
+                }
+                if (ped._inspectPhase === "WALK_TO_BUMPER") {
+                    const bSign = ped._inspectBumpSign || 1;
+                    const liveBumpX = car.x + Math.cos(car.angle || 0) * ((car.w || 54) * 0.48 * bSign) - Math.sin(car.angle || 0) * 14;
+                    const liveBumpY = car.y + Math.sin(car.angle || 0) * ((car.w || 54) * 0.48 * bSign) + Math.cos(car.angle || 0) * 14;
+                    const d = Math.hypot(liveBumpX - ped.x, liveBumpY - ped.y);
+                    if (d > 16) {
+                        moveEmergentPed(ped, liveBumpX, liveBumpY, 72, car);
+                    } else {
+                        ped._inspectPhase = "SNAP_PLATE";
+                        ped.speed = 0;
+                    }
+                } else if (ped._inspectPhase === "SNAP_PLATE") {
+                    ped.speed = 0;
+                    ped.carryProp = "CAMERA";
+                    const susp = ped._inspectSuspectVeh || (p.inVehicle || p);
+                    ped.angle = Math.atan2(susp.y - ped.y, susp.x - ped.x);
+                    ped._inspectTimer -= dt;
+                    if (ped._inspectTimer <= 0) {
+                        const dSusp = Math.hypot((p.inVehicle ? p.inVehicle.x : p.x) - ped.x, (p.inVehicle ? p.inVehicle.y : p.y) - ped.y);
+                        if (dSusp < 255 && !p.dead && typeof g.setWantedLevel === "function") {
+                            g.setWantedLevel(Math.max(g.wantedLevel || 0, 1), { x: ped.x, y: ped.y }, false, p.inVehicle || ped._inspectSuspectVeh || null);
+                            this.emergentStats.inspector911Reports++;
+                            if (typeof g.addFloatingText === "function") {
+                                g.addFloatingText(ped.x, ped.y - 24, "📡 PLATE REPORTED TO 911 — HIT & RUN!", "#38bdf8");
+                            }
+                        }
+                        ped.carryProp = null;
+                        ped._inspectPhase = "REBOARD";
+                    }
+                } else {
+                    const dc = Math.hypot(car.x - ped.x, car.y - ped.y);
+                    if (dc < Math.max(40, (car.w || 48) * 0.52 + 10)) {
+                        car.driver = "AI_TRAFFIC";
+                        car.aiTurnSignal = 0;
+                        car.doorOpenTimer = 0.44;
+                        ped._boardedVehicle = true;
+                        ped.dead = true;
+                        continue;
+                    }
+                    moveEmergentPed(ped, car.x, car.y, 68, car);
+                }
+            } else if (role === "AI_ARGUING_DRIVER") {
+                const car = ped._homeCar;
+                if (!car || car.destroyed || car.driver !== null) {
+                    ped._emergentRole = null;
+                    ped._emergentOverride = false;
+                    continue;
+                }
+                // Check if a VCPD officer or patrol car is within 135 px to blow the whistle and break up the argument!
+                if (ped._arguePhase === "ARGUE") {
+                    let copNear = null;
+                    for (let pi = 0; pi < g.peds.length; pi++) {
+                        const cp = g.peds[pi];
+                        if (cp && !cp.dead && cp.kind === "COP" && Math.hypot(cp.x - ped.x, cp.y - ped.y) < 135) {
+                            copNear = cp; break;
+                        }
+                    }
+                    if (!copNear && Array.isArray(g.vehicles)) {
+                        for (let vi = 0; vi < g.vehicles.length; vi++) {
+                            const cv = g.vehicles[vi];
+                            if (cv && !cv.destroyed && cv.isPolice && cv.driver === "AI_COP" && Math.hypot(cv.x - ped.x, cv.y - ped.y) < 135) {
+                                copNear = cv; break;
+                            }
+                        }
+                    }
+                    if (copNear) {
+                        ped._arguePhase = "REBOARD";
+                        if (ped._arguePartner && !ped._arguePartner.dead && ped._arguePartner._emergentRole === "AI_ARGUING_DRIVER") {
+                            ped._arguePartner._arguePhase = "REBOARD";
+                        }
+                        this.emergentStats.copArgumentBreakups++;
+                        if (g.audio && typeof g.audio.playBeep === "function") {
+                            g.audio.playBeep(2850, 0.12, "sine", 0.045);
+                        }
+                        if (typeof g.addFloatingText === "function") {
+                            g.addFloatingText(copNear.x, copNear.y - 24, "👮 VCPD — BREAK IT UP, MOVE ALONG!", "#38bdf8");
+                        }
+                    }
+                }
+
+                if (ped._arguePhase === "ARGUE") {
+                    const ds = Math.hypot(ped._argueSpotX - ped.x, ped._argueSpotY - ped.y);
+                    if (ds > 16) {
+                        moveEmergentPed(ped, ped._argueSpotX, ped._argueSpotY, 58, car);
+                    } else {
+                        ped.speed = 0;
+                        if (ped._arguePartner && !ped._arguePartner.dead) {
+                            ped.angle = Math.atan2(ped._arguePartner.y - ped.y, ped._arguePartner.x - ped.x);
+                        }
+                        ped._argueTimer -= dt;
+                        if (ped._argueTimer <= 0) {
+                            ped._arguePhase = "REBOARD";
+                        }
+                    }
+                } else {
+                    const dc = Math.hypot(car.x - ped.x, car.y - ped.y);
+                    if (dc < Math.max(42, (car.w || 48) * 0.54 + 10)) {
+                        car.driver = "AI_TRAFFIC";
+                        car.aiTurnSignal = 0;
+                        car.doorOpenTimer = 0.44;
+                        ped._boardedVehicle = true;
+                        ped.dead = true;
+                        continue;
+                    }
+                    moveEmergentPed(ped, car.x, car.y, 70, car);
+                }
+            } else if (role === "CASH_SNATCHER") {
+                const b = ped._targetBundle;
+                if (!b || b.life <= 0 || this.droppedCashBundles.indexOf(b) === -1) {
+                    ped._emergentRole = null;
+                    ped._emergentOverride = false;
+                    ped._targetBundle = null;
+                    continue;
+                }
+                const db = Math.hypot(b.x - ped.x, b.y - ped.y);
+                if (db < 16) {
+                    const idx = this.droppedCashBundles.indexOf(b);
+                    if (idx !== -1) this.droppedCashBundles.splice(idx, 1);
+                    ped._snatchedCash = (ped._snatchedCash || 0) + b.amount;
+                    ped._targetBundle = null;
+                    ped._emergentRole = null;
+                    ped._emergentOverride = false;
+                    ped.panicTimer = 5.5;
+                    ped.threatX = p.x;
+                    ped.threatY = p.y;
+                    ped.angle = Math.atan2(ped.y - p.y, ped.x - p.x);
+                    this.emergentStats.cashBundlesSnatched++;
+                    if (typeof g.addFloatingText === "function") {
+                        g.addFloatingText(ped.x, ped.y - 22, `💸 SNATCHED $${b.amount}! CATCH HIM!`, "#facc15");
+                    }
+                    continue;
+                }
+                moveEmergentPed(ped, b.x, b.y, 88, null);
+            } else if (role === "OPEN_DOOR_THIEF") {
+                const v = ped._stealTargetVeh;
+                const dPl = Math.hypot(p.x - (v ? v.x : ped.x), p.y - (v ? v.y : ped.y));
+                if (!v || v.destroyed || v.driver !== null || dPl < 28) {
+                    ped._emergentRole = null;
+                    ped._emergentOverride = false;
+                    ped._stealTargetVeh = null;
+                    if (v && dPl < 28 && typeof g.addFloatingText === "function") {
+                        g.addFloatingText(ped.x, ped.y - 20, "😅 JUST ADMIRING THE PAINT!", "#fde047");
+                    }
+                    ped.panicTimer = 3.5;
+                    ped.threatX = p.x;
+                    ped.threatY = p.y;
+                    continue;
+                }
+                const dv = Math.hypot(v.x - ped.x, v.y - ped.y);
+                if (dv < Math.max(40, (v.w || 48) * 0.52 + 8)) {
+                    v.driver = "AI_CRIMINAL";
+                    v.wasCriminalCar = true;
+                    v._stolenFromPlayer = true;
+                    v._playerUnlockedWindowTimer = 0;
+                    v.doorOpenTimer = 0.48;
+                    v.aiPanicTimer = 10.0;
+                    this._carBoostCd = 90.0;
+                    this.emergentStats.playerCarsBoosted++;
+                    if (g.audio && typeof g.audio.playHorn === "function") {
+                        g.audio.playHorn(false, v.specKey);
+                    }
+                    if (typeof g.addFloatingText === "function") {
+                        g.addFloatingText(v.x, v.y - 24, "🏃‍♂️ YOINK! THANKS FOR THE WHIP!", "#f97316");
+                    }
+                    ped._boardedVehicle = true;
+                    ped.dead = true;
+                    continue;
+                }
+                moveEmergentPed(ped, v.x, v.y, 96, v);
+            }
+        }
     }
 }
 

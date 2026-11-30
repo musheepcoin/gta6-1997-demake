@@ -51,6 +51,12 @@ function createGameInstance(cmpBuf, forceFresh = false) {
             g.director.openCarryWarnTimer = 0;
             g.director._openCarryWarned = false;
             g.director.viralClipCooldown = 0;
+            if (Array.isArray(g.director.droppedCashBundles)) g.director.droppedCashBundles.length = 0;
+            g.director._spontaneousPursuitCd = 45.0;
+            g.director._carBoostCd = 0;
+            g.director._aiArgueCd = 0;
+            g.director._emergentCrashCd = 0;
+            g.director._chaosFilmCd = 0;
         }
         if (g.net && g.net.remotePlayers) {
             g.net.remotePlayers.clear();
@@ -4181,9 +4187,207 @@ function runSimulations() {
         console.log("");
     }
 
+    // -------------------------------------------------------------------------
+    // SCENARIO 61: 7 Emergent Leonida Micro-AI Street Mechanics & World Invariants
+    // -------------------------------------------------------------------------
+    console.log("── SCENARIO 61: 7 Emergent Leonida Micro-AI Street Mechanics (Archetypes, Stuck Horn, Alarm, @LeonidaClips, Snatchers, Pursuits & Arguments) ──");
+    {
+        const { g: g61, sandbox: sb61 } = createGameInstance(cmpBuf);
+        g61.trafficManager.update = () => {};
+        g61.map.aerialSearchHelis = [];
+        g61.map.jetSkiers = [];
+        const step61 = (sec) => {
+            const frames = Math.max(1, Math.round(sec * 60));
+            for (let f = 0; f < frames; f++) g61.update(1 / 60);
+        };
+        const rx = 445.5 * 64;
+        const ry = 252.0 * 64;
+        g61.renderer.camX = rx;
+        g61.renderer.camY = ry;
+
+        const resetPlayerAndCar = () => {
+            g61.player.dead = false;
+            g61.player.hp = 100;
+            g61.player.armor = 100;
+            g61.player.ragdollTimer = 0;
+            pCar.destroyed = false;
+            pCar.hp = pCar.maxHp;
+            pCar.burnTimer = 0;
+            pCar.crashCooldown = 0;
+            pCar.driver = "PLAYER";
+            g61.player.inVehicle = pCar;
+            g61.player.seatIndex = 0;
+            g61.director._emergentCrashCd = 0;
+        };
+
+        // 1A. Clumsy Panic Reverser ("Le Paniqué Maladroit")
+        g61.vehicles.length = 0; g61.peds.length = 0;
+        const pCar = sb61.makeVeh("em61_pcar", "CHALLENGER_RT", rx, ry, -Math.PI * 0.5);
+        resetPlayerAndCar();
+        pCar.vx = 0; pCar.vy = -195; pCar.speed = 195;
+        g61.player.x = rx; g61.player.y = ry;
+        const vClumsy = sb61.makeVeh("em61_clumsy", "REGAL_SEDAN", rx, ry - 52, -Math.PI * 0.5);
+        vClumsy.driver = "AI_TRAFFIC"; vClumsy._forceEmergentArchetype = "CLUMSY_REVERSE";
+        g61.vehicles.push(pCar, vClumsy);
+        step61(0.12);
+        const trigClumsy = (vClumsy.aiClumsyReverseTimer || 0) > 0.8 && g61.director.emergentStats.clumsyReversers >= 1;
+        pCar.x = rx - 120; pCar.vx = 0; pCar.vy = 0; pCar.speed = 0;
+        g61.director.allowVehicleSnap(pCar, 400);
+        step61(0.55);
+        assert(trigClumsy && vClumsy.speed < -20, `Archetype 1A (Clumsy Panic Reverse): triggered=${trigClumsy}, reversed at speed=${vClumsy.speed.toFixed(1)} px/s`);
+
+        // 1B. Florida Man Vehicular Road-Rage Rammer
+        g61.vehicles.length = 0; g61.peds.length = 0;
+        resetPlayerAndCar();
+        pCar.x = rx; pCar.y = ry; pCar.angle = -Math.PI * 0.5; pCar.vx = 0; pCar.vy = -190; pCar.speed = 190;
+        g61.director.allowVehicleSnap(pCar, 400);
+        const vRammer = sb61.makeVeh("em61_rammer", "PICKUP_4X4", rx, ry - 52, Math.PI * 0.5);
+        vRammer.driver = "AI_TRAFFIC"; vRammer._forceEmergentArchetype = "ROAD_RAGE_RAM";
+        g61.vehicles.push(pCar, vRammer);
+        step61(0.25);
+        assert(
+            (vRammer.aiRoadRageRamTimer || 0) > 4.0 && vRammer.aiState === "ROAD_RAGE_RAM" && g61.director.emergentStats.roadRageRammers >= 1,
+            `Archetype 1B (Florida Man Vehicular Rammer): aiState=${vRammer.aiState}, timer=${(vRammer.aiRoadRageRamTimer || 0).toFixed(2)}s`
+        );
+
+        // 1C. 911 Plate-Snapping Inspector Driver -> Snaps photo -> Elevates Wanted Level -> Re-boards car!
+        g61.vehicles.length = 0; g61.peds.length = 0; g61.wantedLevel = 0;
+        resetPlayerAndCar();
+        pCar.x = rx; pCar.y = ry; pCar.angle = -Math.PI * 0.5; pCar.vx = 0; pCar.vy = -210; pCar.speed = 210;
+        g61.director.allowVehicleSnap(pCar, 400);
+        const vInsp = sb61.makeVeh("em61_insp", "LUXURY_SEDAN", rx, ry - 48, Math.PI * 0.5);
+        vInsp.driver = "AI_TRAFFIC"; vInsp._forceEmergentArchetype = "INSPECTOR";
+        g61.vehicles.push(pCar, vInsp);
+        step61(0.15);
+        pCar.vx = 0; pCar.vy = 0; pCar.speed = 0;
+        const inspPed = g61.peds.find((pd) => pd._emergentRole === "INSPECTOR_DRIVER");
+        const hadCamera = Boolean(inspPed && inspPed.carryProp === "CAMERA");
+        step61(4.8);
+        assert(
+            hadCamera && g61.director.emergentStats.inspector911Reports >= 1 && g61.wantedLevel >= 1 && vInsp.driver === "AI_TRAFFIC",
+            `Archetype 1C (911 Plate Inspector): camera=${hadCamera}, 911Reports=${g61.director.emergentStats.inspector911Reports}, wanted=${g61.wantedLevel}★, reboarded=${vInsp.driver === "AI_TRAFFIC"}`
+        );
+
+        // 2. Stuck Horn on Steering Wheel (`stuckHornTimer`)
+        g61.vehicles.length = 0; g61.peds.length = 0; g61.wantedLevel = 0;
+        resetPlayerAndCar();
+        pCar.x = rx; pCar.y = ry; pCar.angle = -Math.PI * 0.5; pCar.vx = 0; pCar.vy = -260; pCar.speed = 260;
+        g61.director.allowVehicleSnap(pCar, 400);
+        const vHorn = sb61.makeVeh("em61_horn", "REGAL_SEDAN", rx, ry - 54, Math.PI * 0.5);
+        vHorn.driver = "AI_TRAFFIC"; vHorn._forceEmergentArchetype = "STUCK_HORN";
+        g61.vehicles.push(pCar, vHorn);
+        step61(0.20);
+        const hornStuckActive = (vHorn.stuckHornTimer || 0) > 2.5 && vHorn.aiState === "STUCK_HORN" && vHorn.aiTurnSignal === 2;
+        assert(hornStuckActive && g61.director.emergentStats.stuckHorns >= 1, `Mechanic 2 (Stuck Horn): active=${hornStuckActive}, timer=${(vHorn.stuckHornTimer || 0).toFixed(2)}s`);
+
+        // 3 & 4. Parked Exotic Car Security Alarm + Furious Shop Owner + @LeonidaClips Chaos Bystander (+ <52px danger abort!)
+        g61.vehicles.length = 0; g61.peds.length = 0; g61.director._chaosFilmCd = 0;
+        resetPlayerAndCar();
+        const parkedCheetah = sb61.makeVeh("em61_cheetah", "VICE_CHEETAH", rx, ry - 54, -Math.PI * 0.5);
+        parkedCheetah.driver = null;
+        pCar.x = rx; pCar.y = ry; pCar.angle = -Math.PI * 0.5; pCar.vx = 0; pCar.vy = -185; pCar.speed = 185;
+        g61.director.allowVehicleSnap(pCar, 400);
+        const bystander = sb61.makePed({ x: rx + 95, y: ry - 54, z: 2.0, angle: Math.PI, speed: 0, kind: "CIVILIAN", g24Type: "vc_tourist", hp: 40, dead: false });
+        g61.vehicles.push(pCar, parkedCheetah);
+        g61.peds.push(bystander);
+        step61(0.20);
+        pCar.vx = 0; pCar.vy = 0; pCar.speed = 0;
+        const alarmStarted = (parkedCheetah.carAlarmTimer || 0) > 7.5 && g61.director.emergentStats.carAlarms >= 1;
+        const filmingStarted = (bystander.filmingViralTimer || 0) > 1.5 && bystander.carryProp === "CAMERA" && g61.director.emergentStats.chaosFilmers >= 1;
+        step61(2.9);
+        const furiousOwner = g61.peds.find((pd) => pd._isFuriousOwner);
+        // Verify < 52 px burning danger aborts filming immediately!
+        g61.player.dead = false; g61.player.hp = 100;
+        bystander.dead = false; bystander.filmingViralTimer = 2.0; bystander._emergentOverride = true; bystander.carryProp = "CAMERA";
+        parkedCheetah.destroyed = false; parkedCheetah.hp = 34; parkedCheetah.burnTimer = 0.25; parkedCheetah.x = bystander.x - 36; parkedCheetah.y = bystander.y;
+        g61.director.allowVehicleSnap(parkedCheetah, 400);
+        step61(0.10);
+        const dangerAborted = (bystander.filmingViralTimer || 0) === 0 && (bystander.panicTimer || 0) > 2.0;
+        assert(
+            alarmStarted && filmingStarted && Boolean(furiousOwner) && g61.director.leonidaFeedPosts.length >= 1 && dangerAborted,
+            `Mechanics 3 & 4 (Car Alarm + Furious Owner + @LeonidaClips Bystander + <52px Danger Flee): alarm=${alarmStarted}, owner=${Boolean(furiousOwner)}, filming=${filmingStarted}, dangerFlee=${dangerAborted}`
+        );
+
+        // 5. Dropped 3D Cash Bundles -> Opportunistic Snatcher -> 2x Stash Recovery + Open-Door Car Thief!
+        g61.vehicles.length = 0; g61.peds.length = 0; g61.director.droppedCashBundles.length = 0;
+        g61.player.dead = false; g61.player.hp = 100;
+        g61.player.inVehicle = null; g61.player.x = rx - 90; g61.player.y = ry;
+        const richPed = sb61.makePed({ x: rx, y: ry, z: 2.0, angle: 0, speed: 0, kind: "CIVILIAN", g24Type: "g2_zaibatsu", hp: 35, dead: false });
+        richPed._forceCashDrop = true;
+        const mugger = sb61.makePed({ x: rx + 42, y: ry, z: 2.0, angle: Math.PI, speed: 24, kind: "CIVILIAN", g24Type: "g2_mugger", personality: "STREET", hp: 35, dead: false });
+        g61.peds.push(richPed, mugger);
+        g61.killPed(richPed, true, false);
+        const droppedOnce = g61.director.droppedCashBundles.length === 1;
+        const initialBundleVal = droppedOnce ? g61.director.droppedCashBundles[0].amount : 0;
+        step61(1.6);
+        const snatchedOk = g61.director.emergentStats.cashBundlesSnatched >= 1 && mugger._snatchedCash === initialBundleVal;
+        g61.killPed(mugger, true, false);
+        const doubleBundle = g61.director.droppedCashBundles[0];
+        const doubleOk = Boolean(doubleBundle && doubleBundle.isDoubleDrop && doubleBundle.amount === initialBundleVal * 2);
+        g61.player.x = doubleBundle ? doubleBundle.x : rx;
+        g61.player.y = doubleBundle ? doubleBundle.y : ry;
+        step61(0.10);
+        const collectedOk = g61.director.emergentStats.cashBundlesCollectedByPlayer >= 1 && g61.director.droppedCashBundles.length === 0;
+
+        // Open-Door Car Thief when player exits Banshee GT and walks 95 px away!
+        const myWhip = sb61.makeVeh("em61_banshee", "BANSHEE_GT", rx, ry, -Math.PI * 0.5);
+        myWhip.driver = "PLAYER";
+        g61.vehicles.push(myWhip);
+        g61.player.inVehicle = myWhip; g61.player.seatIndex = 0; g61.player.x = rx; g61.player.y = ry;
+        g61.toggleVehicleEntry(); // Exits car -> stamps _playerUnlockedWindowTimer = 18.0!
+        g61.player.x = rx - 105; g61.player.y = ry + 40;
+        g61.director._carBoostCd = 0;
+        const carThief = sb61.makePed({ x: rx + 26, y: ry, z: 2.0, angle: Math.PI, speed: 24, kind: "CIVILIAN", g24Type: "g2_mugger", personality: "STREET", hp: 40, dead: false });
+        carThief._forceOpenDoorThief = true;
+        g61.peds.push(carThief);
+        step61(1.0);
+        const carBoostedOk = myWhip.driver === "AI_CRIMINAL" && g61.director.emergentStats.playerCarsBoosted >= 1;
+        assert(
+            droppedOnce && snatchedOk && doubleOk && collectedOk && carBoostedOk,
+            `Mechanic 5 (Cash Drop=$${initialBundleVal} -> Snatched=${snatchedOk} -> 2xDrop=$${doubleBundle ? doubleBundle.amount : 0} -> Collected=${collectedOk} + Open-Door Boost=${carBoostedOk})`
+        );
+
+        // 6. Spontaneous AI-vs-AI Red-Light Speeder & VCPD Hot Pursuit
+        g61.vehicles.length = 0; g61.peds.length = 0; g61.wantedLevel = 0;
+        g61.player.inVehicle = null; g61.player.x = rx - 80; g61.player.y = ry;
+        const streetSports = sb61.makeVeh("em61_speeder", "STINGER_CABRIO", rx, ry - 40, -Math.PI * 0.5);
+        streetSports.driver = "AI_TRAFFIC";
+        g61.vehicles.push(streetSports);
+        const pursuitPair = g61.director.triggerSpontaneousSpeederPursuit(true);
+        step61(0.4);
+        assert(
+            Boolean(pursuitPair && pursuitPair.speeder.driver === "AI_CRIMINAL" && pursuitPair.copUnit.driver === "AI_COP" && pursuitPair.copUnit.sirenActive),
+            `Mechanic 6 (Spontaneous Speeder & VCPD Hot Pursuit): speeder=${pursuitPair ? pursuitPair.speeder.driver : "null"}, copSiren=${Boolean(pursuitPair && pursuitPair.copUnit.sirenActive)}`
+        );
+
+        // 7. Spontaneous AI-vs-AI Fender-Bender Street Argument + VCPD Officer Whistle Breakup!
+        g61.vehicles.length = 0; g61.peds.length = 0; g61.director._aiArgueCd = 0;
+        const aiA = sb61.makeVeh("em61_argA", "REGAL_SEDAN", rx, ry - 98, Math.PI * 0.5);
+        const aiB = sb61.makeVeh("em61_argB", "MINT_STALLION", rx, ry - 54, -Math.PI * 0.5);
+        aiA.driver = "AI_TRAFFIC"; aiA.vx = 0; aiA.vy = 45; aiA.speed = 45;
+        aiB.driver = "AI_TRAFFIC"; aiB.vx = 0; aiB.vy = -65; aiB.speed = 65;
+        aiB._forceAiArgument = true;
+        g61.vehicles.push(aiA, aiB);
+        step61(0.25);
+        const arguingPeds = g61.peds.filter((pd) => pd._emergentRole === "AI_ARGUING_DRIVER");
+        const argStarted = arguingPeds.length === 2 && g61.director.emergentStats.aiStreetArguments >= 1;
+        // Walk a VCPD beat cop near the argument -> whistle breakup -> both drivers re-board!
+        const beatCop = sb61.makePed({ x: rx + 36, y: ry - 96, z: 2.0, angle: Math.PI, speed: 26, kind: "COP", g24Type: "police", hp: 100, dead: false });
+        g61.peds.push(beatCop);
+        step61(1.5);
+        const brokeUpAndReboarded = g61.director.emergentStats.copArgumentBreakups >= 1 && aiA.driver === "AI_TRAFFIC" && aiB.driver === "AI_TRAFFIC";
+
+        const inv61 = g61.director.auditWorldInvariants();
+        assert(
+            argStarted && brokeUpAndReboarded && inv61.ok,
+            `Mechanic 7 (AI Fender-Bender Argument=${argStarted} -> Cop Whistle Breakup & Reboard=${brokeUpAndReboarded}) & World Invariants OK=${inv61.ok} (${inv61.details.join("; ") || "0 violations"})`
+        );
+        console.log("");
+    }
+
     console.log("================================================================================");
     if (allPassed) {
-        console.log("  🎉 ALL 60 FULL-GAME 200-LOOP AUDIT, REALISTIC PER-LAMP LIGHTING DAMAGE, 4-TIER MOTO CRASH, INTERIOR ENGINE 3.0 & MMO SCENARIOS PASSED 100%!");
+        console.log("  🎉 ALL 61 FULL-GAME 200-LOOP AUDIT, 7 EMERGENT LEONIDA MICRO-AI MECHANICS, LIGHTING, MOTO CRASH, INTERIORS & MMO SCENARIOS PASSED 100%!");
         console.log("================================================================================");
         process.exit(0);
     } else {
