@@ -1773,8 +1773,8 @@ class Vehicle {
         }
 
         // Parked Luxury/Muscle Car Security Alarm: hitting or shooting an unoccupied alarm-equipped vehicle triggers 4-way strobes + siren + furious owner!
-        if (amount >= 3.5 && this.driver === null && !this.destroyed && g && g.director && typeof g.director.onParkedVehicleHitAlarm === "function") {
-            g.director.onParkedVehicleHitAlarm(this, Boolean(this.damagedByPlayer));
+        if ((amount >= 9.0 || this._forceCarAlarm) && this.driver === null && !this.destroyed && g && g.director && typeof g.director.onParkedVehicleHitAlarm === "function") {
+            g.director.onParkedVehicleHitAlarm(this, Boolean(this.damagedByPlayer), amount);
         }
 
         // Progressive 3D Detachable Car Parts, Shattered Glass & Trim Debris on Impact!
@@ -2354,7 +2354,7 @@ class Vehicle {
             if (rt && !rt.destroyed && Math.hypot(rt.x - this.x, rt.y - this.y) < 420) {
                 this.aiState = "ROAD_RAGE_RAM";
                 if ((this.aiHornCooldown || 0) <= 0) {
-                    this.aiHornCooldown = 0.95;
+                    this.aiHornCooldown = 1.65;
                     if (game && game.audio && typeof game.audio.playHorn === "function" && game.player && Math.hypot(this.x - game.player.x, this.y - game.player.y) < 480) {
                         game.audio.playHorn(false, this.specKey);
                     }

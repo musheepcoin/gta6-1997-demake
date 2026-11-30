@@ -124,6 +124,8 @@ class ViceWorldDirector {
         this._aiArgueCd = 0;
         this._emergentCrashCd = 0;
         this._stuckHornGlobalCd = 0;
+        this._carAlarmGlobalCd = 0;
+        this._gpsTrackerGlobalCd = 0;
         this._chaosFilmCd = 0;
         this.alarmEquippedSpecs = new Set([
             "VICE_CHEETAH", "BANSHEE_GT", "STINGER_CABRIO", "PENETRATOR_GT",
@@ -765,22 +767,26 @@ class ViceWorldDirector {
             this._openCarryWarned = false;
             return;
         }
+        if ((p._weaponSwitchGraceTimer || 0) > 0) {
+            p._weaponSwitchGraceTimer = Math.max(0, p._weaponSwitchGraceTimer - dt);
+            return;
+        }
         const heavyWeapons = this._heavyWeaponsSet || (this._heavyWeaponsSet = new Set(["SHOTGUN", "ROCKET", "FLAMETHROWER", "ELECTRO"]));
         const isOpenCarryHeavy = Boolean(p.weapon && heavyWeapons.has(p.weapon));
-        if (isOpenCarryHeavy && this.hasCopWitnessNear(p.x, p.y, 195, false)) {
+        if (isOpenCarryHeavy && this.hasCopWitnessNear(p.x, p.y, 165, false)) {
             this.openCarryWarnTimer = (this.openCarryWarnTimer || 0) + dt;
             if (!this._openCarryWarned) {
                 this._openCarryWarned = true;
                 g.addFloatingText(p.x, p.y - 32, "🚓 VCPD: HOLSTER THAT HEAVY WEAPON [1]!", "#fb923c");
             }
-            if (this.openCarryWarnTimer >= 2.0) {
+            if (this.openCarryWarnTimer >= 4.2) {
                 this.openCarryWarnTimer = 0;
                 this._openCarryWarned = false;
                 g.setWantedLevel(1, { x: p.x, y: p.y }, true);
                 g.addFloatingText(p.x, p.y - 44, "🚨 10-32 OPEN CARRY VIOLATION — 1★!", "#ff1e38");
             }
         } else {
-            this.openCarryWarnTimer = Math.max(0, (this.openCarryWarnTimer || 0) - dt * 2.0);
+            this.openCarryWarnTimer = Math.max(0, (this.openCarryWarnTimer || 0) - dt * 2.5);
             if (this.openCarryWarnTimer <= 0) {
                 this._openCarryWarned = false;
             }
@@ -859,7 +865,7 @@ class ViceWorldDirector {
                     wasChaosClip ? "240K" : "185K",
                     "#f472b6"
                 );
-                if (!wasChaosClip && typeof g.sendPager === "function" && (this.nowMs() - (this._lastViralPagerMs || 0)) > 18000) {
+                if (!wasChaosClip && typeof g.sendPager === "function" && (this.nowMs() - (this._lastViralPagerMs || 0)) > 150000) {
                     this._lastViralPagerMs = this.nowMs();
                     g.sendPager(
                         "📱 @LEONIDAFEED // VIRAL TRENDING",
@@ -940,7 +946,7 @@ class ViceWorldDirector {
                     }
                 }
                 if (startedCount > 0) {
-                    this._chaosFilmCd = 11.0;
+                    this._chaosFilmCd = 28.0;
                 }
             }
         }
@@ -977,7 +983,7 @@ class ViceWorldDirector {
                             ped.filmingViralTimer = 2.2;
                             ped._emergentOverride = true;
                             ped.angle = Math.atan2(py - ped.y, px - ped.x);
-                            this.viralClipCooldown = 14.0;
+                            this.viralClipCooldown = 42.0;
                             g.addFloatingText(ped.x, ped.y - 22, "📱 FILMING LEONIDA CLIP!", "#f472b6");
                             startedFilming = true;
                             break;
@@ -998,7 +1004,7 @@ class ViceWorldDirector {
                     ped.filmingViralTimer = 2.2;
                     ped._emergentOverride = true;
                     ped.angle = Math.atan2(py - ped.y, px - ped.x);
-                    this.viralClipCooldown = 14.0;
+                    this.viralClipCooldown = 42.0;
                     g.addFloatingText(ped.x, ped.y - 22, "📱 FILMING LEONIDA CLIP!", "#f472b6");
                     break;
                 }
@@ -1038,9 +1044,14 @@ class ViceWorldDirector {
     onPlayerEnteredVehicle(v, _wasOccupied = false) {
         const g = this.game;
         if (!g || !v || v.destroyed || v.isPolice || v.isEmergency) return;
-        if (this.luxuryTrackedSpecs.has(v.specKey) && !v._gpsTrackerJammed && !v._gpsTrackerPinged) {
-            v.gpsTrackerTimer = 12.0;
-            g.addFloatingText(v.x, v.y - 54, "📡 EXOTIC GPS TRACKER ACTIVE — PRESS [B] TO JAM (12s)!", "#f59e0b");
+        if (this.luxuryTrackedSpecs.has(v.specKey) && !v._gpsTrackerJammed && !v._gpsTrackerPinged && !v._loJackChecked) {
+            v._loJackChecked = true;
+            const forced = Boolean(v.hasFactoryLoJack);
+            if (forced || ((this._gpsTrackerGlobalCd || 0) <= 0 && this.nextEmergentRand() < 0.25)) {
+                v.gpsTrackerTimer = 16.0;
+                if (!forced) this._gpsTrackerGlobalCd = 90.0;
+                g.addFloatingText(v.x, v.y - 54, "📡 EXOTIC GPS TRACKER ACTIVE — PRESS [B] TO JAM (16s)!", "#f59e0b");
+            }
         }
     }
 
@@ -2668,21 +2679,27 @@ class ViceWorldDirector {
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     }
 
-    onParkedVehicleHitAlarm(v, byPlayer = false) {
+    onParkedVehicleHitAlarm(v, byPlayer = false, impactAmount = 12.0) {
         const g = this.game;
         if (!g || !v || v.destroyed || v.driver !== null || v.isPolice || v.isEmergency || v.waterOnly || v.isMotorcycle) return false;
         if (!byPlayer && !v.damagedByPlayer) return false;
         if ((v.carAlarmTimer || 0) > 0 || (v._carAlarmCooldown || 0) > 0) return false;
-        const isAlarmEquipped = Boolean(v.hasCarAlarm || this.alarmEquippedSpecs.has(v.specKey));
+        const forced = Boolean(v._forceCarAlarm);
+        if (forced) v._forceCarAlarm = false;
+        const isAlarmEquipped = Boolean(forced || v.hasCarAlarm || this.alarmEquippedSpecs.has(v.specKey));
         if (!isAlarmEquipped) return false;
         if (g.player && Math.hypot(v.x - g.player.x, v.y - g.player.y) > 480) return false;
+        if (!forced && (impactAmount < 9.5 || (this._carAlarmGlobalCd || 0) > 0 || this.nextEmergentRand() >= 0.25)) {
+            return false;
+        }
 
-        v.carAlarmTimer = 9.5;
-        v._carAlarmCooldown = 28.0;
+        v.carAlarmTimer = 6.2;
+        v._carAlarmCooldown = 45.0;
+        if (!forced) this._carAlarmGlobalCd = 40.0;
         v._alarmPulseAccum = 0;
         v.aiTurnSignal = 2;
-        v.aiFlashHeadlightsTimer = 9.5;
-        if (!v._furiousOwnerSpawned) {
+        v.aiFlashHeadlightsTimer = 6.2;
+        if (!v._furiousOwnerSpawned && (forced || this.nextEmergentRand() < 0.38)) {
             v._furiousOwnerSpawnDelay = 2.2;
         }
         this.emergentStats.carAlarms++;
@@ -2857,11 +2874,11 @@ class ViceWorldDirector {
                 }
 
                 if (arch === "ROAD_RAGE_RAM") {
-                    aiVeh.aiRoadRageRamTimer = 6.8;
+                    aiVeh.aiRoadRageRamTimer = 4.6;
                     aiVeh.aiRoadRageTarget = playerVeh;
                     aiVeh.aiHornCooldown = 0.05;
-                    aiVeh._emergentReactCd = 16.0;
-                    this._emergentCrashCd = 2.2;
+                    aiVeh._emergentReactCd = 18.0;
+                    this._emergentCrashCd = 7.5;
                     this.emergentStats.roadRageRammers++;
                     if (g.audio && typeof g.audio.playHorn === "function") {
                         g.audio.playHorn(false, aiVeh.specKey);
@@ -2919,7 +2936,7 @@ class ViceWorldDirector {
                     inspPed._inspectTargetY = inspY;
                     inspPed._inspectSuspectVeh = playerVeh;
                     inspPed._inspectPhase = "WALK_TO_BUMPER";
-                    inspPed._inspectTimer = 2.4;
+                    inspPed._inspectTimer = 4.4;
                     inspPed.carryProp = "CAMERA";
                     g.peds.push(inspPed);
                     this.emergentStats.inspectorDrivers++;
@@ -3164,6 +3181,8 @@ class ViceWorldDirector {
 
         if (this._emergentCrashCd > 0) this._emergentCrashCd = Math.max(0, this._emergentCrashCd - dt);
         if (this._stuckHornGlobalCd > 0) this._stuckHornGlobalCd = Math.max(0, this._stuckHornGlobalCd - dt);
+        if (this._carAlarmGlobalCd > 0) this._carAlarmGlobalCd = Math.max(0, this._carAlarmGlobalCd - dt);
+        if (this._gpsTrackerGlobalCd > 0) this._gpsTrackerGlobalCd = Math.max(0, this._gpsTrackerGlobalCd - dt);
         if (this._carBoostCd > 0) this._carBoostCd = Math.max(0, this._carBoostCd - dt);
         if (this._aiArgueCd > 0) this._aiArgueCd = Math.max(0, this._aiArgueCd - dt);
 
@@ -3203,7 +3222,8 @@ class ViceWorldDirector {
                     } else {
                         v._playerUnlockedWindowTimer = Math.max(0, v._playerUnlockedWindowTimer - dt);
                         const dPl = Math.hypot(v.x - p.x, v.y - p.y);
-                        if (!unlockedPlayerCar && !p.inVehicle && dPl >= 56 && dPl <= 295) {
+                        const minBoostDist = v._forceBoostWindow ? 56 : 118;
+                        if (!unlockedPlayerCar && !p.inVehicle && dPl >= minBoostDist && dPl <= 315) {
                             unlockedPlayerCar = v;
                         }
                     }
@@ -3211,7 +3231,7 @@ class ViceWorldDirector {
             }
         }
 
-        // 3. Open-Door Car Thief Recruitment (when player walks >= 56 px away from their unlocked desirable car!)
+        // 3. Open-Door Car Thief Recruitment (ONLY when player walks >= 118 px away, genuine g2_mugger at ~28%, & 180s cooldown!)
         if (unlockedPlayerCar && (this._carBoostCd || 0) <= 0 && Array.isArray(g.peds)) {
             let alreadyAssigned = false;
             for (let i = 0; i < g.peds.length; i++) {
@@ -3226,15 +3246,15 @@ class ViceWorldDirector {
                     const pd = g.peds[i];
                     if (!pd || pd.dead || pd.kind !== "CIVILIAN" || pd.isChild || pd.isTrafficWarden || pd._emergentRole || pd._emergentOverride) continue;
                     if ((pd.calling911Timer || 0) > 0 || (pd.surrenderTimer || 0) > 0 || (pd.stunnedTimer || 0) > 0) continue;
-                    const isBoldOpportunist = Boolean(
-                        pd._forceOpenDoorThief ||
-                        pd.g24Type === "g2_mugger" ||
-                        pd.g24Type === "gang" ||
-                        pd.personality === "STREET"
-                    );
-                    if (!isBoldOpportunist) continue;
+                    const forcedThief = Boolean(pd._forceOpenDoorThief);
+                    if (!forcedThief && pd.g24Type !== "g2_mugger") continue;
                     const dv = Math.hypot(pd.x - unlockedPlayerCar.x, pd.y - unlockedPlayerCar.y);
                     if (dv < 175) {
+                        if (!forcedThief) {
+                            if (pd._boostCheckedVehId === unlockedPlayerCar.id) continue;
+                            pd._boostCheckedVehId = unlockedPlayerCar.id;
+                            if (this.nextEmergentRand() >= 0.28) continue;
+                        }
                         pd._emergentRole = "OPEN_DOOR_THIEF";
                         pd._emergentOverride = true;
                         pd._stealTargetVeh = unlockedPlayerCar;
@@ -3535,7 +3555,7 @@ class ViceWorldDirector {
                     v._playerUnlockedWindowTimer = 0;
                     v.doorOpenTimer = 0.48;
                     v.aiPanicTimer = 10.0;
-                    this._carBoostCd = 90.0;
+                    this._carBoostCd = 180.0;
                     this.emergentStats.playerCarsBoosted++;
                     if (g.audio && typeof g.audio.playHorn === "function") {
                         g.audio.playHorn(false, v.specKey);

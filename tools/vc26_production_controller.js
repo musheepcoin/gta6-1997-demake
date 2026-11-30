@@ -56,8 +56,12 @@ function createGameInstance(cmpBuf, forceFresh = false) {
             g.director._carBoostCd = 0;
             g.director._aiArgueCd = 0;
             g.director._emergentCrashCd = 0;
+            g.director._stuckHornGlobalCd = 0;
+            g.director._carAlarmGlobalCd = 0;
+            g.director._gpsTrackerGlobalCd = 0;
             g.director._chaosFilmCd = 0;
         }
+        g.player._weaponSwitchGraceTimer = 0;
         if (g.net && g.net.remotePlayers) {
             g.net.remotePlayers.clear();
         }
@@ -602,9 +606,9 @@ function runSimulations() {
         stepSec(1.0);
         assert(g.wantedLevel === 0 && g.director.openCarryWarnTimer > 0.5, `At t=1.0s: Officer issues Open-Carry warning (${g.director.openCarryWarnTimer.toFixed(2)}s), Wanted still 0★`);
 
-        // 2) Player refuses to holster for another 1.3s -> escalates to 1★ Open-Carry Violation!
-        stepSec(1.3);
-        assert(g.wantedLevel === 1, `At t=2.3s: Refusing to holster heavy weapon in front of VCPD officer triggers 1★ Wanted Level`);
+        // 2) Player refuses to holster after full 4.2s warning window -> escalates to 1★ Open-Carry Violation!
+        stepSec(3.4);
+        assert(g.wantedLevel === 1, `At t=4.4s: Refusing to holster heavy weapon in front of VCPD officer triggers 1★ Wanted Level`);
         console.log("");
     }
 
@@ -643,23 +647,25 @@ function runSimulations() {
         const exotic2 = sandbox.makeVeh("exotic_13b", "BANSHEE_GT", px + 64, py, 0);
         exotic1.driver = null;
         exotic2.driver = null;
+        exotic1.hasFactoryLoJack = true;
+        exotic2.hasFactoryLoJack = true;
         g.vehicles.push(exotic1, exotic2);
 
-        // Part A: Steal VICE_CHEETAH -> 12s Factory GPS Tracker arms -> Press [B] (toggleBandana) to jam!
+        // Part A: Steal LoJack-equipped VICE_CHEETAH -> 16s Factory GPS Tracker arms -> Press [B] (toggleBandana) to jam!
         g.completeVehicleEntry(exotic1);
-        assert((exotic1.gpsTrackerTimer || 0) === 12.0, `Stealing exotic VICE_CHEETAH arms 12.0s Factory GPS Tracker`);
+        assert((exotic1.gpsTrackerTimer || 0) === 16.0, `Stealing LoJack-equipped exotic VICE_CHEETAH arms 16.0s Factory GPS Tracker`);
         assert(g.director.getWantedRecognitionStatus()?.code === "GPS_TRACKER_ACTIVE", `HUD displays GPS_TRACKER_ACTIVE warning pill`);
         const cashBeforeJam = g.cash;
         g.toggleBandana();
         assert(exotic1.gpsTrackerTimer === 0 && exotic1._gpsTrackerJammed === true, `Pressing [B] inside tracked exotic deploys Cal Hampton's Signal Jammer and disables GPS countdown`);
         assert(g.cash >= cashBeforeJam + 200 && g.wantedLevel === 0, `Jamming exotic GPS tracker awards +$200 tech bonus and keeps Wanted at 0★`);
 
-        // Part B: Steal BANSHEE_GT and ignore the 12s countdown -> LoJack satellite pings VCPD Dispatch (1★ + HOT_VEHICLE)!
+        // Part B: Steal LoJack-equipped BANSHEE_GT and ignore the 16s countdown -> LoJack satellite pings VCPD Dispatch (1★ + HOT_VEHICLE)!
         g.player.inVehicle = null;
         g.completeVehicleEntry(exotic2);
-        assert((exotic2.gpsTrackerTimer || 0) === 12.0, `Stealing exotic BANSHEE_GT arms 12.0s Factory GPS Tracker`);
-        stepSec(12.2);
-        assert(g.wantedLevel === 1 && g.wantedSpottedVehicle === exotic2, `Ignoring exotic GPS tracker for 12s triggers LoJack satellite ping to VCPD (1★ + HOT_VEHICLE)`);
+        assert((exotic2.gpsTrackerTimer || 0) === 16.0, `Stealing LoJack-equipped exotic BANSHEE_GT arms 16.0s Factory GPS Tracker`);
+        stepSec(16.2);
+        assert(g.wantedLevel === 1 && g.wantedSpottedVehicle === exotic2, `Ignoring exotic GPS tracker for 16s triggers LoJack satellite ping to VCPD (1★ + HOT_VEHICLE)`);
         console.log("");
     }
 
@@ -4262,7 +4268,7 @@ function runSimulations() {
         pCar.vx = 0; pCar.vy = 0; pCar.speed = 0;
         const inspPed = g61.peds.find((pd) => pd._emergentRole === "INSPECTOR_DRIVER");
         const hadCamera = Boolean(inspPed && inspPed.carryProp === "CAMERA");
-        step61(4.8);
+        step61(6.8);
         assert(
             hadCamera && g61.director.emergentStats.inspector911Reports >= 1 && g61.wantedLevel >= 1 && vInsp.driver === "AI_TRAFFIC",
             `Archetype 1C (911 Plate Inspector): camera=${hadCamera}, 911Reports=${g61.director.emergentStats.inspector911Reports}, wanted=${g61.wantedLevel}★, reboarded=${vInsp.driver === "AI_TRAFFIC"}`
@@ -4317,6 +4323,7 @@ function runSimulations() {
         resetPlayerAndCar();
         const parkedCheetah = sb61.makeVeh("em61_cheetah", "VICE_CHEETAH", rx, ry - 54, -Math.PI * 0.5);
         parkedCheetah.driver = null;
+        parkedCheetah._forceCarAlarm = true;
         pCar.x = rx; pCar.y = ry; pCar.angle = -Math.PI * 0.5; pCar.vx = 0; pCar.vy = -185; pCar.speed = 185;
         g61.director.allowVehicleSnap(pCar, 400);
         const bystander = sb61.makePed({ x: rx + 95, y: ry - 54, z: 2.0, angle: Math.PI, speed: 0, kind: "CIVILIAN", g24Type: "vc_tourist", hp: 40, dead: false });
@@ -4324,7 +4331,7 @@ function runSimulations() {
         g61.peds.push(bystander);
         step61(0.20);
         pCar.vx = 0; pCar.vy = 0; pCar.speed = 0;
-        const alarmStarted = (parkedCheetah.carAlarmTimer || 0) > 7.5 && g61.director.emergentStats.carAlarms >= 1;
+        const alarmStarted = (parkedCheetah.carAlarmTimer || 0) > 5.0 && g61.director.emergentStats.carAlarms >= 1;
         const filmingStarted = (bystander.filmingViralTimer || 0) > 1.5 && bystander.carryProp === "CAMERA" && g61.director.emergentStats.chaosFilmers >= 1;
         step61(2.9);
         const furiousOwner = g61.peds.find((pd) => pd._isFuriousOwner);
@@ -4361,13 +4368,13 @@ function runSimulations() {
         step61(0.10);
         const collectedOk = g61.director.emergentStats.cashBundlesCollectedByPlayer >= 1 && g61.director.droppedCashBundles.length === 0;
 
-        // Open-Door Car Thief when player exits Banshee GT and walks 95 px away!
+        // Open-Door Car Thief when player exits Banshee GT and walks >= 120 px away!
         const myWhip = sb61.makeVeh("em61_banshee", "BANSHEE_GT", rx, ry, -Math.PI * 0.5);
         myWhip.driver = "PLAYER";
         g61.vehicles.push(myWhip);
         g61.player.inVehicle = myWhip; g61.player.seatIndex = 0; g61.player.x = rx; g61.player.y = ry;
         g61.toggleVehicleEntry(); // Exits car -> stamps _playerUnlockedWindowTimer = 18.0!
-        g61.player.x = rx - 105; g61.player.y = ry + 40;
+        g61.player.x = rx - 135; g61.player.y = ry + 40;
         g61.director._carBoostCd = 0;
         const carThief = sb61.makePed({ x: rx + 26, y: ry, z: 2.0, angle: Math.PI, speed: 24, kind: "CIVILIAN", g24Type: "g2_mugger", personality: "STREET", hp: 40, dead: false });
         carThief._forceOpenDoorThief = true;
@@ -4417,9 +4424,136 @@ function runSimulations() {
         console.log("");
     }
 
+    // -------------------------------------------------------------------------
+    // SCENARIO 62: Supergoal Anti-Frustration Pacing, Cooldowns & Player-Fairness Audit
+    // -------------------------------------------------------------------------
+    console.log("── SCENARIO 62: Supergoal Anti-Frustration Pacing, Cooldowns & Player-Fairness Audit (Alarms, LoJack, Grace, Breakaway, Nemesis & Safe Exit) ──");
+    {
+        const { g: g62, sandbox: sb62 } = createGameInstance(cmpBuf);
+        g62.trafficManager.update = () => {};
+        g62.map.aerialSearchHelis = [];
+        g62.map.jetSkiers = [];
+        const step62 = (sec) => {
+            const frames = Math.max(1, Math.round(sec * 60));
+            for (let f = 0; f < frames; f++) g62.update(1 / 60);
+        };
+        const rx = 445.5 * 64;
+        const ry = 252.0 * 64;
+        g62.renderer.camX = rx;
+        g62.renderer.camY = ry;
+        g62.player.x = rx;
+        g62.player.y = ry;
+
+        // 1. Parked Car Alarm Anti-Spam: 0/30 on light bumper grazes (`amount=5`), ~25% on heavy hits, & 40s global multi-car guard!
+        let grazeAlarms = 0;
+        for (let i = 0; i < 30; i++) {
+            g62.director._carAlarmGlobalCd = 0;
+            const pv = sb62.makeVeh(`af_graze_${i}`, "VICE_CHEETAH", rx, ry - 40, 0);
+            pv.driver = null; pv.damagedByPlayer = true;
+            if (g62.director.onParkedVehicleHitAlarm(pv, true, 5.0)) grazeAlarms++;
+        }
+        let heavyAlarms = 0;
+        let globalAlarmGuardOk = true;
+        for (let i = 0; i < 80; i++) {
+            g62.director._carAlarmGlobalCd = 0;
+            const pv = sb62.makeVeh(`af_heavy_${i}`, "VICE_CHEETAH", rx, ry - 40, 0);
+            pv.driver = null; pv.damagedByPlayer = true;
+            if (g62.director.onParkedVehicleHitAlarm(pv, true, 15.0)) {
+                heavyAlarms++;
+                for (let j = 0; j < 4; j++) {
+                    const rowCar = sb62.makeVeh(`af_row_${i}_${j}`, "BANSHEE_GT", rx + j * 30, ry - 40, 0);
+                    rowCar.driver = null; rowCar.damagedByPlayer = true;
+                    if (g62.director.onParkedVehicleHitAlarm(rowCar, true, 18.0)) globalAlarmGuardOk = false;
+                }
+            }
+        }
+        assert(
+            grazeAlarms === 0 && heavyAlarms >= 8 && heavyAlarms <= 34 && globalAlarmGuardOk,
+            `Car Alarm Anti-Spam: lightGraze=0/${grazeAlarms}, heavyHit=${heavyAlarms}/80 (~25%), 40sMultiCarGuard=${globalAlarmGuardOk}`
+        );
+
+        // 2. Exotic LoJack Anti-QTE-Tax: ~25% rate across stolen exotics & 90s global cooldown prevents back-to-back QTEs!
+        let loJackArmed = 0;
+        let loJackGlobalGuardOk = true;
+        for (let i = 0; i < 80; i++) {
+            g62.director._gpsTrackerGlobalCd = 0;
+            const ex = sb62.makeVeh(`af_ex_${i}`, "VICE_CHEETAH", rx, ry, 0);
+            g62.director.onPlayerEnteredVehicle(ex, false);
+            if ((ex.gpsTrackerTimer || 0) > 0) {
+                loJackArmed++;
+                const exNext = sb62.makeVeh(`af_ex_next_${i}`, "BANSHEE_GT", rx + 30, ry, 0);
+                g62.director.onPlayerEnteredVehicle(exNext, false);
+                if ((exNext.gpsTrackerTimer || 0) > 0) loJackGlobalGuardOk = false;
+            }
+        }
+        assert(
+            loJackArmed >= 8 && loJackArmed <= 34 && loJackGlobalGuardOk,
+            `LoJack Anti-QTE-Tax: armed=${loJackArmed}/80 (~25% at 16s), 90sGlobalCooldownGuard=${loJackGlobalGuardOk}`
+        );
+
+        // 3. Weapon-Switch Grace Window (`1.6s`): scrolling onto ROCKET right next to a VCPD officer triggers 0 warning & 0★!
+        g62.vehicles.length = 0; g62.peds.length = 0; g62.wantedLevel = 0;
+        g62.player.inVehicle = null; g62.player.x = rx; g62.player.y = ry;
+        g62.player.weaponsOwned = ["FIST", "ROCKET"];
+        g62.player.weapon = "FIST";
+        g62.director.openCarryWarnTimer = 0;
+        const cop62 = sb62.makePed({ id: "af_cop62", x: rx + 70, y: ry, z: 2.0, angle: Math.PI, kind: "COP", g24Type: "police", hp: 105, dead: false });
+        g62.peds.push(cop62);
+        g62.cycleWeapon(1); // Switches to ROCKET and stamps _weaponSwitchGraceTimer = 1.6s!
+        step62(1.4);
+        assert(
+            g62.player.weapon === "ROCKET" && g62.wantedLevel === 0 && (g62.director.openCarryWarnTimer || 0) === 0,
+            `Weapon-Switch Grace: cycling onto ROCKET near VCPD officer gives 1.6s grace (warnTimer=${(g62.director.openCarryWarnTimer || 0).toFixed(2)}s, wanted=${g62.wantedLevel}★)`
+        );
+
+        // 4. Vehicle Door-Pull Escape Fairness: holding gas (`input.up = true`) breaks away from a foot officer without instant 0.55s BUSTED!
+        g62.vehicles.length = 0; g62.peds.length = 0;
+        const getaway = sb62.makeVeh("af_escape_car", "CHALLENGER_RT", rx, ry, -Math.PI * 0.5);
+        getaway.driver = "PLAYER"; getaway.vx = 0; getaway.vy = 0; getaway.speed = 0;
+        g62.vehicles.push(getaway);
+        g62.player.inVehicle = getaway; g62.player.seatIndex = 0; g62.player.hp = 100; g62.player.dead = false;
+        g62.player._copDoorPullTimer = 0;
+        g62.setWantedLevel(1, { x: rx, y: ry }, true, getaway);
+        const doorCop = sb62.makePed({ id: "af_door_cop", x: rx - 22, y: ry, z: 2.0, angle: 0, kind: "COP", g24Type: "police", hp: 105, speed: 98, dead: false });
+        g62.peds.push(doorCop);
+        g62.input.up = true;
+        step62(0.85);
+        g62.input.up = false;
+        assert(
+            !g62.player.dead && Math.abs(getaway.speed || 0) > 45,
+            `Vehicle Arrest Fairness: flooring gas [W] breaks free from foot cop at door without magnetic instant-BUSTED (speed=${Math.round(getaway.speed)} px/s, dead=${g62.player.dead})`
+        );
+
+        // 5. Open-Door Safe Proximity (< 118 px) & Nemesis Threshold (>= 6 crimes):
+        g62.vehicles.length = 0; g62.peds.length = 0; g62.setWantedLevel(0);
+        const myCar62 = sb62.makeVeh("af_safe_park", "BANSHEE_GT", rx, ry, -Math.PI * 0.5);
+        myCar62.driver = "PLAYER";
+        g62.vehicles.push(myCar62);
+        g62.player.inVehicle = myCar62; g62.player.seatIndex = 0; g62.player.x = rx; g62.player.y = ry;
+        g62.toggleVehicleEntry();
+        g62.player.x = rx - 82; g62.player.y = ry; // 82 px away (< 118 px safe threshold!)
+        g62.director._carBoostCd = 0;
+        const mug62 = sb62.makePed({ id: "af_mug62", x: rx + 26, y: ry, z: 2.0, angle: Math.PI, kind: "CIVILIAN", g24Type: "g2_mugger", hp: 40, dead: false });
+        mug62._forceOpenDoorThief = true;
+        g62.peds.push(mug62);
+        step62(0.9);
+        const safeNearCarOk = (myCar62.driver === null);
+
+        g62.factionGrudges = {};
+        g62._lastNemesisMs = 0;
+        const vehCountBeforeGrudge = g62.vehicles.length;
+        for (let gi = 0; gi < 3; gi++) g62.recordFactionGrudge("STEAL_CAR", "Banshee", false);
+        const noPrematureNemesis = (g62.vehicles.length === vehCountBeforeGrudge);
+        assert(
+            safeNearCarOk && noPrematureNemesis,
+            `Safe Exit Proximity (82px < 118px -> stolen=${!safeNearCarOk}) & Nemesis Anti-Spam (3 car thefts -> 0 premature hit squads: ${noPrematureNemesis})`
+        );
+        console.log("");
+    }
+
     console.log("================================================================================");
     if (allPassed) {
-        console.log("  🎉 ALL 61 FULL-GAME 200-LOOP AUDIT, 7 EMERGENT LEONIDA MICRO-AI MECHANICS, LIGHTING, MOTO CRASH, INTERIORS & MMO SCENARIOS PASSED 100%!");
+        console.log("  🎉 ALL 62 FULL-GAME 200-LOOP AUDIT, SUPERGOAL ANTI-FRUSTRATION PACING, 7 EMERGENT AI MECHANICS, LIGHTING, MOTO & MMO SCENARIOS PASSED 100%!");
         console.log("================================================================================");
         process.exit(0);
     } else {

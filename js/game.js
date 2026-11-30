@@ -2834,6 +2834,7 @@ class LeonidaGame {
                     this.player.weapon = this.player.weaponsOwned[idx];
 
                     this.player.weaponDrawnTimer = 0;
+                    this.player._weaponSwitchGraceTimer = 1.6;
 
                     const wSpec = WEAPON_SPECS[this.player.weapon] || { name: this.player.weapon };
                     const wLabel = this.player.weapon === "FIST" ? "👊 FIST" : `🔫 ${wSpec.name}`;
@@ -5199,6 +5200,7 @@ class LeonidaGame {
         this.player.weapon = list[nextIdx];
 
         this.player.weaponDrawnTimer = 0;
+        this.player._weaponSwitchGraceTimer = 1.6;
 
         const wSpec = WEAPON_SPECS[this.player.weapon] || { name: this.player.weapon };
         const wLabel = this.player.weapon === "FIST" ? "👊 FIST" : `🔫 ${wSpec.name}`;
@@ -9766,10 +9768,10 @@ class LeonidaGame {
             else if (dist.includes("DOWNTOWN") || dist.includes("PORT") || dist.includes("AIRPORT") || dist.includes("GELLHORN")) fKey = "BIKER";
         }
 
-        this.factionGrudges[fKey] = (this.factionGrudges[fKey] || 0) + (forceFactionKey ? 3 : 1);
+        this.factionGrudges[fKey] = (this.factionGrudges[fKey] || 0) + (forceFactionKey ? 6 : 1);
 
-        // Live Flash FM Radio Commentary on multi-wreck or police takedowns (every 45s max)
-        if (!forceFactionKey && this.factionGrudges[fKey] === 2 && now - (this._lastRadioFlashMs || 0) > 45000) {
+        // Live Flash FM Radio Commentary on multi-wreck or police takedowns (every 150s max at 4+ actions)
+        if (!forceFactionKey && this.factionGrudges[fKey] === 4 && now - (this._lastRadioFlashMs || 0) > 150000) {
             this._lastRadioFlashMs = now;
             const pName = (this.net && this.net.playerName) || this.player.nickname || "LUCIA";
             this.sendPager(
@@ -9779,9 +9781,9 @@ class LeonidaGame {
             );
         }
 
-        // Trigger Faction Boss Nemesis Vendetta Hit Squad at grudge >= 3 (80s cooldown, or 15s when directly challenged via @boss)
-        const cooldownMs = forceFactionKey ? 15000 : 80000;
-        if (this.factionGrudges[fKey] >= 3 && now - (this._lastNemesisMs || 0) > cooldownMs) {
+        // Trigger Faction Boss Nemesis Vendetta Hit Squad at grudge >= 6 (210s cooldown, or 15s when directly challenged via @boss)
+        const cooldownMs = forceFactionKey ? 15000 : 210000;
+        if (this.factionGrudges[fKey] >= 6 && now - (this._lastNemesisMs || 0) > cooldownMs) {
             this.factionGrudges[fKey] = 0;
             this._lastNemesisMs = now;
             const pName = (this.net && this.net.playerName) || this.player.nickname || "LUCIA";
@@ -15829,11 +15831,13 @@ class LeonidaGame {
                             }
                         }
 
-                        if ((a.driver === "PLAYER" || b.driver === "PLAYER") && Math.random() < 0.45) {
+                        if ((a.driver === "PLAYER" || b.driver === "PLAYER") && Math.random() < 0.22) {
 
                             const honker = a.driver === "PLAYER" ? b : a;
+                            const nowHornMs = performance.now();
 
-                            if (!honker.destroyed && honker.driver) {
+                            if (!honker.destroyed && honker.driver && nowHornMs - (this._lastCrashHornMs || 0) > 1800) {
+                                this._lastCrashHornMs = nowHornMs;
 
                                 this.audio.playHorn(Boolean(honker.isEmergency), honker.specKey);
 
@@ -17028,16 +17032,22 @@ class LeonidaGame {
                                 if (!p.dead && (p._copArrestTimer >= 1.35 || p.hp <= maxHp * (effWanted <= 1 ? 0.35 : 0.25))) {
                                     this.triggerWastedOrBusted("BUSTED!", "TACKLED & ARRESTED BY LEONIDA VCPD — RELEASED AT PRECINCT HQ", "#38bdf8", "POLICE");
                                 }
-                            } else if (p.inVehicle && dTarget <= vehDoorReach && Math.abs(p.inVehicle.speed || 0) < 65) {
+                            } else if (p.inVehicle && dTarget <= vehDoorReach && Math.abs(p.inVehicle.speed || 0) < 32) {
 
-                                // Foot officer at driver/passenger door of a stopped or slow vehicle: wrench door open, brake vehicle, and yank suspect out!
+                                // Foot officer at driver/passenger door of a genuinely stopped/creeping vehicle (< 32 px/s):
+                                // If the player actively floors the gas/reverse, they can break away instead of getting magnetically frozen!
+                                const tryingToDriveOff = Boolean(this.input && (this.input.up || this.input.down));
                                 p.inVehicle.doorOpenTimer = Math.max(p.inVehicle.doorOpenTimer || 0, 0.45);
-                                p.inVehicle.vx *= Math.pow(0.08, dt);
-                                p.inVehicle.vy *= Math.pow(0.08, dt);
-                                p.inVehicle.speed *= Math.pow(0.08, dt);
-                                p._copDoorPullTimer = (p._copDoorPullTimer || 0) + dt;
-                                this.damagePlayer(24 * dt);
-                                if (p._copDoorPullTimer >= 0.55 || p.hp < maxHp * (effWanted <= 1 ? 0.45 : 0.30)) {
+                                if (!tryingToDriveOff) {
+                                    p.inVehicle.vx *= Math.pow(0.28, dt);
+                                    p.inVehicle.vy *= Math.pow(0.28, dt);
+                                    p.inVehicle.speed *= Math.pow(0.28, dt);
+                                    p._copDoorPullTimer = (p._copDoorPullTimer || 0) + dt;
+                                } else {
+                                    p._copDoorPullTimer = (p._copDoorPullTimer || 0) + dt * 0.35;
+                                }
+                                this.damagePlayer(18 * dt);
+                                if (p._copDoorPullTimer >= 1.15 || p.hp < maxHp * (effWanted <= 1 ? 0.42 : 0.28)) {
                                     p._copDoorPullTimer = 0;
                                     this.triggerWastedOrBusted("BUSTED!", "PULLED FROM VEHICLE & ARRESTED BY LEONIDA VCPD", "#38bdf8", "POLICE");
                                 }
@@ -18545,7 +18555,11 @@ class LeonidaGame {
                             ped._hailingTaxi = null;
                             if ((ped._shoutCooldown || 0) <= 0 && Math.random() < 0.25) {
                                 ped._shoutCooldown = 6.0;
-                                this.addFloatingText(ped.x, ped.y - 20, "🔥 IT'S GONNA BLOW!", "#fb923c");
+                                const nowBarkMs = performance.now();
+                                if (nowBarkMs - (this._lastPedCrowdBarkMs || 0) > 1800) {
+                                    this._lastPedCrowdBarkMs = nowBarkMs;
+                                    this.addFloatingText(ped.x, ped.y - 20, "🔥 IT'S GONNA BLOW!", "#fb923c");
+                                }
                             }
                             break;
                         }

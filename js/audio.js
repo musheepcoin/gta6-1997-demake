@@ -1849,8 +1849,8 @@ class RetroAudioEngine {
         this._lastCarAlarmTime = now;
         this._carAlarmAlt = !this._carAlarmAlt;
         const hi = this._carAlarmAlt ? 1180 : 880;
-        this.playBeep(hi, 0.16, "square", 0.048);
-        this.playBeep(hi * 0.5, 0.16, "sawtooth", 0.038);
+        this.playBeep(hi, 0.14, "square", 0.032);
+        this.playBeep(hi * 0.5, 0.14, "sawtooth", 0.025);
     }
 
     playBurpOrFart(isFart = undefined) {
