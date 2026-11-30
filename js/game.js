@@ -7469,13 +7469,14 @@ class LeonidaGame {
         let slideKick;
         let bikeSlideAng;
         if (bikeHitSolidFourWheeler) {
-            // A ~180 kg bike slamming into a parked/slow ~2,000 kg car CANNOT plow through the car!
-            // The rider catapults forward over the hood (`ldx, ldy` below), while the motorcycle frame rebounds/skids away off the bumper!
+            // DEKRA / MAIDS IRL Fork-Collapse Kinematics (`e ≈ 0.12`):
+            // The telescopic front fork & tubular frame absorb the crash plastically against the car's panel (`22..62 px/s` short drop/crumple),
+            // while the unrestrained rider decouples and vaults forward over the handlebars/hood (`ldx, ldy` below)!
             const awayDx = bike.x - strikerVeh.x;
             const awayDy = bike.y - strikerVeh.y;
             const awayBaseAng = Math.hypot(awayDx, awayDy) > 0.5 ? Math.atan2(awayDy, awayDx) : (Math.atan2(ldy, ldx) + Math.PI);
-            bikeSlideAng = awayBaseAng + fallSide * 0.62;
-            slideKick = Math.min(110, Math.max(38, impactSpeed * 0.28));
+            bikeSlideAng = awayBaseAng + fallSide * 0.72;
+            slideKick = Math.min(62, Math.max(22, impactSpeed * 0.15));
         } else {
             if (tier === 2) {
                 // Gentle tip-over / short drop right next to the collision point (pushed clear of striker bumper!)
@@ -14794,6 +14795,8 @@ class LeonidaGame {
                 !sv.bombArmed &&
                 !(sv.chainExplodeTimer > 0) &&
                 !(sv.burnTimer > 0) &&
+                !(sv.impactShudderTimer > 0) &&
+                !(sv._tireScrubTimer > 0) &&
                 sv.hp > 30 &&
                 !(sv.doorOpenTimer > 0) &&
                 !(sv.crashCooldown > 0) &&
@@ -15577,10 +15580,11 @@ class LeonidaGame {
                     const invSum = invA + invB;
 
                     if (bikeVsFourWheeler) {
-                        // REALISTIC 180 kg BIKE vs 2,000 kg CAR PHYSICS:
-                        // A motorcycle NEVER pushes, slides, or PIT-spins a 4-wheeled car or truck!
-                        // 100% of positional separation and rebound impulse acts on the two-wheeler;
-                        // a fast-moving 4-wheeler plowing into a bike only scrubs ~4% of its own speed with 0 sideways shove and 0 spin!
+                        // SAE / DEKRA / EVU REAL-WORLD COUPLED-MASS IMPULSE & 4-TIRE COULOMB SCRUB:
+                        // - Coupled effective two-wheeler mass `mEff` = dry bike + ~25% rider during 30-60ms fork collapse (~235-285 kg moto; ~26-36 kg micro)
+                        // - 4-Wheeler mass `mCarKg` = 1,420 kg (compact), 1,780 kg (sedan), 2,450 kg (SUV/van), 9,200 kg (heavy truck/bus)
+                        // - Inelastic delta-V `dvCar = 1.12 * (mEff / (mCarKg + mEff)) * v_n` produces a realistic short 15-45 cm (~2-6 px) tire-scrub jolt
+                        //   + 3D suspension body-roll shudder on sedans/coupes, 0 px shift on heavy trucks/buses, and 0 ice-skating!
                         const bikeVeh = aIsTwoWheeler ? a : b;
                         const carVeh = aIsTwoWheeler ? b : a;
                         const sgnToBike = aIsTwoWheeler ? -1 : 1;
@@ -15591,12 +15595,55 @@ class LeonidaGame {
                         const nVelB = rvxB * bestNx + rvyB * bestNy;
                         var normalVel = nVelB;
                         if (nVelB < 0) {
-                            const dvBike = -nVelB * 1.28;
+                            const vn = -nVelB;
+                            const dvBike = vn * 1.15;
                             bikeVeh.vx += bestNx * sgnToBike * dvBike;
                             bikeVeh.vy += bestNy * sgnToBike * dvBike;
+
+                            const bikePreSpd = Math.hypot(bikeVeh === a ? preAvx : preBvx, bikeVeh === a ? preAvy : preBvy);
                             const carPreSpd = Math.hypot(carVeh === a ? preAvx : preBvx, carVeh === a ? preAvy : preBvy);
-                            // Only if the car itself was speeding (> 40 px/s) into the bike, scrub a tiny 4% longitudinal momentum (0 kick if car was parked/slow!)
-                            if (carPreSpd > 40 && !carVeh.destroyed) {
+                            const hasCoupledRider = Boolean(bikeVeh.driver);
+                            const mEffKg = bikeVeh.specKey === "BMX_BIKE"
+                                ? (hasCoupledRider ? 26 : 14)
+                                : (bikeVeh.specKey === "E_SCOOTER"
+                                    ? (hasCoupledRider ? 36 : 22)
+                                    : (bikeVeh.specKey === "SUPERBIKE"
+                                        ? (hasCoupledRider ? 235 : 190)
+                                        : (hasCoupledRider ? 285 : 240)));
+                            const cw = carVeh.w || 60;
+                            const mCarKg = carVeh.crushesCars ? 48000 : (cw >= 84 ? 9200 : (cw >= 70 ? 2450 : (cw >= 58 ? 1780 : 1420)));
+                            const pushCarX = -bestNx * sgnToBike;
+                            const pushCarY = -bestNy * sgnToBike;
+
+                            if (bikePreSpd > carPreSpd * 0.75 && vn > 65 && !carVeh.crushesCars) {
+                                const dvCarRaw = 1.12 * (mEffKg / (mCarKg + mEffKg)) * vn;
+                                // 3D suspension spring-damper body shudder on the struck car (even when tires hold static grip!)
+                                const shudderStrength = Math.min(1.0, (mEffKg * vn) / (mCarKg * 52));
+                                if (shudderStrength > 0.06) {
+                                    carVeh.impactShudderTimer = 0.34;
+                                    carVeh.impactShudderMag = shudderStrength;
+                                    carVeh.impactShudderDirX = pushCarX;
+                                    carVeh.impactShudderDirY = pushCarY;
+                                    if (carVeh.driver === "PLAYER" && this.renderer && typeof this.renderer.triggerWorldShake === "function") {
+                                        this.renderer.triggerWorldShake(Math.min(5.5, 1.5 + shudderStrength * 4.5), 0.18);
+                                    }
+                                }
+                                // Overcomes 4-tire static breakaway friction (~15 px/s) -> short realistic Coulomb tire-scrub jolt (~1..6 px, ~10..45 cm IRL)!
+                                if (dvCarRaw > 15 && !carVeh.towedByTruck) {
+                                    const kickCar = Math.min(56, (dvCarRaw - 12) * 0.96);
+                                    carVeh.vx = (carVeh.vx || 0) + pushCarX * kickCar;
+                                    carVeh.vy = (carVeh.vy || 0) + pushCarY * kickCar;
+                                    carVeh._tireScrubTimer = 0.26;
+                                    const hitCarLev = carVeh === a ? hitALever : hitBLever;
+                                    const carCos = carVeh === a ? aCos : bCos;
+                                    const carSin = carVeh === a ? aSin : bSin;
+                                    const carCross = carCos * pushCarY - carSin * pushCarX;
+                                    if (!carVeh.destroyed && hitCarLev !== 0) {
+                                        carVeh.angle = (carVeh.angle || 0) + hitCarLev * carCross * Math.min(0.075, kickCar * 0.0014);
+                                    }
+                                }
+                            } else if (carPreSpd > 40 && !carVeh.destroyed) {
+                                // Fast-moving 4-wheeler plowing into a slower bike ahead scrubs ~4% longitudinal momentum
                                 carVeh.vx *= 0.96;
                                 carVeh.vy *= 0.96;
                                 carVeh.speed = (carVeh.speed || 0) * 0.96;

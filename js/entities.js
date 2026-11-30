@@ -5884,10 +5884,37 @@ class Vehicle {
             );
         }
 
+        // Decay 3D suspension body-roll shudder from heavy impacts (even on stationary parked cars!)
+        if ((this.impactShudderTimer || 0) > 0) {
+            this.impactShudderTimer = Math.max(0, this.impactShudderTimer - dt);
+        }
+        // 4-tire Coulomb scrub / parking-brake deceleration after an external lateral/bumper jolt (e.g. SAE/DEKRA motorcycle impact)
+        if ((this._tireScrubTimer || 0) > 0) {
+            this._tireScrubTimer = Math.max(0, this._tireScrubTimer - dt);
+            const curScrubSpd = Math.hypot(this.vx || 0, this.vy || 0);
+            if (curScrubSpd > 0.01) {
+                const nextScrubSpd = Math.max(0, curScrubSpd - 235 * dt);
+                const ratio = nextScrubSpd / curScrubSpd;
+                this.vx *= ratio;
+                this.vy *= ratio;
+                this.speed = (this.speed || 0) * ratio;
+                if (!this.driver && nextScrubSpd > 1.0) {
+                    this.x += this.vx * dt;
+                    this.y += this.vy * dt;
+                    if (map && typeof map.resolveCircleBuildingCollision === "function") {
+                        const scCol = map.resolveCircleBuildingCollision(this.x, this.y, 13, this.z !== undefined ? this.z : 2.0, false);
+                        this.x = scCol.x;
+                        this.y = scCol.y;
+                    }
+                }
+            }
+        }
+
         // Fast early-out for stationary parked vehicles (zero per-frame physics/collision overhead while motionless!)
         if (
             !this.driver &&
             !this.towedByTruck &&
+            (this._tireScrubTimer || 0) <= 0 &&
             Math.abs(this.speed || 0) < 0.05 &&
             Math.abs(this.vx || 0) < 0.05 &&
             Math.abs(this.vy || 0) < 0.05 &&

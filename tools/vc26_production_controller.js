@@ -3929,7 +3929,11 @@ function runSimulations() {
             `Tier 4 Heavy-Truck Ram: 0 premature fire on healthy bike (${noPrematureFire}), terminal fire blocks [F] remount (${blockedRemountOnFire}) & explodes cleanly (${termBike.destroyed})`
         );
 
-        // 5. Verify 180 kg Motorcycle Impact & 14L Motorcycle Explosion NEVER Displace or Spin a 2,000 kg Parked Car!
+        // 5. Verify SAE/DEKRA Coupled-Mass IRL Physics:
+        //    - 235 kg Superbike at 410 px/s (~110 km/h) into 1,780 kg Sedan produces a short 1..10 px (~10-70 cm) Coulomb tire-scrub jolt
+        //      + 3D suspension shudder, and stops dead within 0.30s (never 0px statue, never >12px ice-skating)!
+        //    - Same Superbike into 9,200 kg Heavy Flatbed Truck produces 0.00 px tire displacement!
+        //    - 14L Motorcycle open fuel flash fire produces 0.00 px/s shockwave on nearby cars!
         g59.vehicles.length = 0;
         g59.peds.length = 0;
         const plantedCar = sb59.makeVeh("planted_sedan_test", "REGAL_SEDAN", roadX, roadY - 56, 0);
@@ -3940,20 +3944,40 @@ function runSimulations() {
         g59.player.inVehicle = ramBike; g59.player.seatIndex = 0;
         g59.player.hp = 100; g59.player.armor = 100;
         g59.vehicles.push(plantedCar, ramBike);
+        step59(0.10);
+        const hadShudder = (plantedCar.impactShudderTimer || 0) > 0 && (plantedCar.impactShudderMag || 0) > 0.1;
         step59(0.25);
         const impactCarShift = Math.hypot(plantedCar.x - origCarX, plantedCar.y - origCarY);
+        const settledCarSpd = Math.hypot(plantedCar.vx || 0, plantedCar.vy || 0);
         const impactCarSpin = Math.abs(plantedCar.angle - origCarAng);
 
-        // Now explode a motorcycle 42 px next to `plantedCar` -> car must stay 100% motionless (0 px shift, 0 blast kick)!
+        // Against a 9,200 kg Heavy Truck: 0.00 px displacement!
+        g59.vehicles.length = 0; g59.peds.length = 0;
+        const plantedTruck = sb59.makeVeh("planted_truck_test", "FLATBED_TRUCK", roadX, roadY - 62, 0);
+        plantedTruck.driver = null;
+        const origTrkX = plantedTruck.x, origTrkY = plantedTruck.y;
+        const ramBike2 = sb59.makeVeh("ram_superbike_test_2", "SUPERBIKE", roadX, roadY, -Math.PI * 0.5);
+        ramBike2.driver = "PLAYER"; ramBike2.vx = 0; ramBike2.vy = -410; ramBike2.speed = 410;
+        g59.player.inVehicle = ramBike2; g59.player.seatIndex = 0;
+        g59.player.hp = 100; g59.player.armor = 100;
+        g59.vehicles.push(plantedTruck, ramBike2);
+        step59(0.25);
+        const truckShift = Math.hypot(plantedTruck.x - origTrkX, plantedTruck.y - origTrkY);
+
+        // Now explode a motorcycle 42 px next to `plantedCar` -> 0.00 px/s mechanical shockwave kick!
+        g59.vehicles.length = 0;
+        plantedCar.vx = 0; plantedCar.vy = 0; plantedCar.speed = 0;
+        const postScrubX = plantedCar.x, postScrubY = plantedCar.y;
         g59.player.inVehicle = null; g59.player.x = roadX + 260;
         const bombBike = sb59.makeVeh("explode_moto_test", "HARLEY_BIKE", plantedCar.x + 42, plantedCar.y, 0);
-        g59.vehicles.push(bombBike);
+        g59.vehicles.push(plantedCar, bombBike);
         g59.explodeVehicle(bombBike, false);
         const blastCarSpd = Math.hypot(plantedCar.vx || 0, plantedCar.vy || 0);
-        const blastCarShift = Math.hypot(plantedCar.x - origCarX, plantedCar.y - origCarY);
+        const blastCarShift = Math.hypot(plantedCar.x - postScrubX, plantedCar.y - postScrubY);
         assert(
-            impactCarShift < 0.05 && impactCarSpin < 0.001 && blastCarSpd === 0 && blastCarShift < 0.05,
-            `180 kg Bike crash & 14L Bike explosion leave 2,000 kg parked car 100% planted (impactShift=${impactCarShift.toFixed(2)}px, spin=${impactCarSpin.toFixed(4)}rad, blastKick=${blastCarSpd.toFixed(2)}px/s)`
+            hadShudder && impactCarShift >= 1.0 && impactCarShift <= 10.5 && settledCarSpd < 1.0 && impactCarSpin < 0.12 &&
+            truckShift === 0 && blastCarSpd === 0 && blastCarShift === 0,
+            `SAE/DEKRA IRL physics: 410px/s bike jolts 1,780kg sedan ${impactCarShift.toFixed(1)}px (~${Math.round(impactCarShift * 7.5)}cm IRL, shudder=${hadShudder}, settledSpd=${settledCarSpd.toFixed(1)}), 9,200kg truck=${truckShift.toFixed(2)}px, 14L blastKick=${blastCarSpd.toFixed(2)}px/s`
         );
         console.log("");
     }

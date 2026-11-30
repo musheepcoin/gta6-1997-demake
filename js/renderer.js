@@ -12680,7 +12680,9 @@ class RetroRenderer {
             const stuntPitch = (v.stuntAirTimer || 0) > 0
                 ? (((v.stuntAirTimer / (v.stuntMaxTime || 1.15)) - 0.5) * 0.24)
                 : 0;
-            const totalPitchZ = isWaterCraft ? 0 : (v._conformPitch + wheeliePitch + stuntPitch);
+            const shudderRem = (!isWaterCraft && (v.impactShudderTimer || 0) > 0) ? (v.impactShudderTimer / 0.34) : 0;
+            const shudderOsc = shudderRem > 0 ? (Math.sin(this.time * 44.0 + (v.x * 0.05)) * shudderRem * (v.impactShudderMag || 0)) : 0;
+            const totalPitchZ = isWaterCraft ? 0 : (v._conformPitch + wheeliePitch + stuntPitch + shudderOsc * 0.055);
 
             // Car body sprite with GTA 2 live rotation-aware solar clearcoat specular sheen + 3D building cast shadow response!
             let rawDayShade = 0;
@@ -12719,12 +12721,14 @@ class RetroRenderer {
                 vTintG *= 0.93;
                 vTintB *= 0.95;
             }
-            this.pushAtlasSprite3D(rect, v.x, v.y, effVz, rot, vScale, vDrawOrder, vTintR, vTintG, vTintB, 1, totalPitchZ);
+            const shudDx = shudderOsc !== 0 ? ((v.impactShudderDirX || 0) * shudderOsc * 2.4) : 0;
+            const shudDy = shudderOsc !== 0 ? ((v.impactShudderDirY || 0) * shudderOsc * 2.4) : 0;
+            this.pushAtlasSprite3D(rect, v.x + shudDx, v.y + shudDy, effVz, rot, vScale, vDrawOrder, vTintR, vTintG, vTintB, 1, totalPitchZ);
             if (dmgRect) {
-                this.pushAtlasSprite3D(dmgRect, v.x, v.y, vz + airZ + 0.0015, rot, vScale, vDrawOrder, vTintR, vTintG, vTintB, 1, totalPitchZ);
+                this.pushAtlasSprite3D(dmgRect, v.x + shudDx, v.y + shudDy, vz + airZ + 0.0015, rot, vScale, vDrawOrder, vTintR, vTintG, vTintB, 1, totalPitchZ);
             }
             if (doorRect) {
-                this.pushAtlasSprite3D(doorRect, v.x, v.y, vz + airZ + 0.0025, rot, vScale, vDrawOrder, vTintR, vTintG, vTintB, 1, totalPitchZ);
+                this.pushAtlasSprite3D(doorRect, v.x + shudDx, v.y + shudDy, vz + airZ + 0.0025, rot, vScale, vDrawOrder, vTintR, vTintG, vTintB, 1, totalPitchZ);
             }
             // 3B. Progressive Missing Panels (Feathered Pixel-Art Exposed Engine Bay, Open Trunk, Door Sill Notch & Bent Hanging Bumpers!)
             if (!v.destroyed && !mapInfo.isTank && !isWaterCraft && !mapInfo.isMotorcycle && !isMicroTwoWheeler && (v.detachedPartsMask || v.hangingBumperMask)) {
