@@ -1118,10 +1118,10 @@ class Vehicle {
         // - Violent 1st-time corner crash (350-420 px/s): ~60-75% survive (Intact/Loose/Dim), ~9-22% can shatter right away on a direct hit!
         // - Once a crash detaches/loosens that bumper, the exposed lamp loses its shield and breaks much more readily on 2nd+ hits!
         this.lampMaxIntegrity = [
-            36 + (lHash % 80),
-            36 + ((lHash >>> 6) % 80),
-            36 + ((lHash >>> 12) % 80),
-            36 + ((lHash >>> 18) % 80)
+            38 + (lHash % 98),
+            38 + ((lHash >>> 6) % 98),
+            38 + ((lHash >>> 12) % 98),
+            38 + ((lHash >>> 18) % 98)
         ];
         this.lampIntegrity = this.lampMaxIntegrity.slice();
         this.lampContactOn = [true, true, true, true];
@@ -1253,11 +1253,11 @@ class Vehicle {
             this.damagedByPlayer ||
             this.lastPlayerDriven
         );
-        if (!involvesPlayerCrash || (!isExplosive && (amount < 8.0 || (this._lampImpactCooldown || 0) > 0))) {
+        if (!involvesPlayerCrash || (!isExplosive && (amount < 8.4 || (this._lampImpactCooldown || 0) > 0))) {
             return;
         }
         if (!isExplosive) {
-            this._lampImpactCooldown = 0.22;
+            this._lampImpactCooldown = 0.55;
         }
         if (!this.lampStates) this.lampStates = [0, 0, 0, 0];
         if (!this.lampSkews) this.lampSkews = [0, 0];
@@ -1288,43 +1288,38 @@ class Vehicle {
             const distToLamp = Math.hypot(hx - lxW, hy - lyW);
             if (distToLamp > hitRadius) continue;
 
-            // Physical Crumple-Zone Bumper Shielding:
-            // An intact steel/urethane bumper absorbs ~48% of the crash force (`shieldMult = 0.52`);
-            // a hanging crooked bumper absorbs ~22% (`0.78`); a ripped-off missing bumper leaves the headlamp 100% exposed (`1.00`)!
-            let shieldMult = 0.58;
+            // Physical Crumple-Zone Bumper + Inner Radiator Core Support Shielding:
+            // Even when the outer bumper is ripped off (`0.78`), the recessed steel headlamp bucket still absorbs shock
+            // so headlights don't blow out systematically on the 2nd crash (~4% on 1st huge hit, ~40% after 2nd heavy hit on same corner)!
+            let shieldMult = 0.54;
             if (!isMotoLike) {
                 const bmpBit = isFront ? CAR_DETACH_PART.FRONT_BUMPER : CAR_DETACH_PART.REAR_BUMPER;
                 if ((this.detachedPartsMask || 0) & bmpBit) {
-                    shieldMult = 1.00;
-                } else if ((this.hangingBumperMask || 0) & bmpBit) {
                     shieldMult = 0.78;
+                } else if ((this.hangingBumperMask || 0) & bmpBit) {
+                    shieldMult = 0.65;
                 } else {
-                    shieldMult = 0.52;
+                    shieldMult = 0.56;
                 }
             } else {
-                // Motorcycle front fork/fairing absorbs moderate 1st hits (calibrated for faster 450-515 px/s bike speeds), weakens after prior nose hit
-                shieldMult = (this.lampHits[slot] || 0) >= 1 ? 0.80 : 0.34;
+                shieldMult = (this.lampHits[slot] || 0) >= 1 ? 0.66 : 0.32;
             }
 
             const contactDirectness = isExplosive ? 1.0 : Math.max(0.22, 1.0 - (distToLamp / (hitRadius + 2.2)));
-            const structLoss = (isExplosive ? (amount + 120) : Math.max(0, amount - 7.5) * 9.2 * contactDirectness * shieldMult);
+            const structLoss = (isExplosive ? (amount + 140) : Math.max(0, amount - 8.0) * 8.2 * contactDirectness * shieldMult);
             if (structLoss <= 0.5) continue;
 
             this.lampHits[slot] = (this.lampHits[slot] || 0) + 1;
-            this.lampIntegrity[slot] = Math.max(0, (this.lampIntegrity[slot] || 76) - structLoss);
+            this.lampIntegrity[slot] = Math.max(0, (this.lampIntegrity[slot] || 88) - structLoss);
             const rem = this.lampIntegrity[slot];
-            const maxInt = (this.lampMaxIntegrity && this.lampMaxIntegrity[slot]) ? this.lampMaxIntegrity[slot] : 76;
+            const maxInt = (this.lampMaxIntegrity && this.lampMaxIntegrity[slot]) ? this.lampMaxIntegrity[slot] : 88;
 
-            // Natural Physics Outcome (NOT impossible on 1st huge hit, and NOT too frequent!):
-            // - Moderate hits (200-260 px/s): ~93-100% stay Intact!
-            // - Violent 1st full-speed corner slam (365 px/s): ~56% Intact, ~18% Loose (stays ON), ~17% Warm-Dim, ~9% Shattered!
-            // - Unshielded 2nd+ corner hit (bumper already ripped off): much higher chance to finish shattering!
             let next = prev;
             if (rem <= 0) {
                 next = 3; // Optical lens shattered ("borgne")!
-            } else if (rem <= 14) {
+            } else if (rem <= 12) {
                 next = Math.max(prev, (maxInt & 1) === 0 ? 2 : 1); // Cracked warm reflector (2) or loose wire (1)
-            } else if (rem <= 28) {
+            } else if (rem <= 24) {
                 next = Math.max(prev, 1); // Loose wire: stays LIT (0.94), only briefly stutters on physical shocks!
             } else {
                 next = prev; // Absorbed by bumper/fender -> headlight stays 100% Intact!

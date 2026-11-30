@@ -4093,11 +4093,13 @@ function runSimulations() {
         }
         assert(
             rightOrRearTouched === 0 &&
-            firstViolentCounts[0] >= 40 &&
-            firstViolentCounts[3] >= 3 &&
-            firstViolentCounts[3] <= 26 &&
+            firstViolentCounts[0] >= 60 &&
+            firstViolentCounts[3] >= 1 &&
+            firstViolentCounts[3] <= 10 &&
+            secondHitShattered >= 22 &&
+            secondHitShattered <= 58 &&
             secondHitShattered > firstViolentCounts[3] * 2,
-            `Smart 1st-hit 385 px/s FL smash (otherTouched=${rightOrRearTouched}): Intact=${firstViolentCounts[0]}/100, Loose=${firstViolentCounts[1]}, Dim=${firstViolentCounts[2]}, RareShatter=${firstViolentCounts[3]}/100 -> 2nd unshielded hit Shatter=${secondHitShattered}/100`
+            `Smart 1st-hit 385 px/s FL smash (otherTouched=${rightOrRearTouched}): Intact=${firstViolentCounts[0]}/100, Loose=${firstViolentCounts[1]}, Dim=${firstViolentCounts[2]}, RareShatter=${firstViolentCounts[3]}/100 -> 2nd hit Shatter=${secondHitShattered}/100`
         );
 
         // 2. Verify ZERO automated time-based blinking when stationary/cruising, & real G-force jolt brief stutter (NEVER permanent 0.0)!
