@@ -14057,7 +14057,7 @@ class RetroRenderer {
         if (!this._coneStampCache) {
             this._coneStampCache = new Map();
         }
-        const getConeStamp = (key, innerCol, midCol) => {
+        const getConeStamp = (key, innerCol, midCol, isAutoRoadWash = false) => {
             let stamp = this._coneStampCache.get(key);
             if (!stamp) {
                 stamp = document.createElement("canvas");
@@ -14070,27 +14070,50 @@ class RetroRenderer {
                 const bw = 6.0;
                 const spreadRad = 0.32;
                 const g = sctx.createLinearGradient(x0, y0, x0 + len, y0);
-                g.addColorStop(0.0, innerCol);
-                g.addColorStop(0.48, midCol);
-                g.addColorStop(1.0, "rgba(0, 0, 0, 0)");
-                sctx.fillStyle = g;
-                const layers = [
-                    { sp: spreadRad * 1.15, wMult: 1.10, alpha: 0.14 },
-                    { sp: spreadRad * 1.00, wMult: 1.02, alpha: 0.18 },
-                    { sp: spreadRad * 0.85, wMult: 0.94, alpha: 0.22 },
-                    { sp: spreadRad * 0.70, wMult: 0.84, alpha: 0.24 },
-                    { sp: spreadRad * 0.52, wMult: 0.72, alpha: 0.24 },
-                    { sp: spreadRad * 0.34, wMult: 0.56, alpha: 0.20 }
-                ];
-                for (const ly of layers) {
-                    const w = bw * ly.wMult;
-                    sctx.globalAlpha = ly.alpha;
-                    sctx.beginPath();
-                    sctx.moveTo(x0, y0 - w);
-                    sctx.arc(x0, y0, len, -ly.sp, ly.sp);
-                    sctx.lineTo(x0, y0 + w);
-                    sctx.closePath();
-                    sctx.fill();
+                if (isAutoRoadWash) {
+                    // Photographic dipped low-beam road profile:
+                    // Soft optical exit right at the bumper (keeps grille/hood contrasted), warm bright road-grazing hotspot at 18..36%, smooth distant fade!
+                    const softExitCol = innerCol.replace(/[\d.]+\)$/, "0.42)");
+                    g.addColorStop(0.0, softExitCol);
+                    g.addColorStop(0.20, innerCol);
+                    g.addColorStop(0.54, midCol);
+                    g.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+                    sctx.fillStyle = g;
+                    for (let li = 0; li < 16; li++) {
+                        const t = li / 15.0; // 0 = widest outer feather, 1 = soft center core
+                        const sp = spreadRad * (1.16 - t * 0.78);
+                        const w = bw * (1.08 - t * 0.46);
+                        sctx.globalAlpha = 0.082 * (0.75 + 0.50 * Math.sin(t * Math.PI));
+                        sctx.beginPath();
+                        sctx.moveTo(x0, y0 - w);
+                        sctx.arc(x0, y0, len, -sp, sp);
+                        sctx.lineTo(x0, y0 + w);
+                        sctx.closePath();
+                        sctx.fill();
+                    }
+                } else {
+                    g.addColorStop(0.0, innerCol);
+                    g.addColorStop(0.48, midCol);
+                    g.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+                    sctx.fillStyle = g;
+                    const layers = [
+                        { sp: spreadRad * 1.15, wMult: 1.10, alpha: 0.14 },
+                        { sp: spreadRad * 1.00, wMult: 1.02, alpha: 0.18 },
+                        { sp: spreadRad * 0.85, wMult: 0.94, alpha: 0.22 },
+                        { sp: spreadRad * 0.70, wMult: 0.84, alpha: 0.24 },
+                        { sp: spreadRad * 0.52, wMult: 0.72, alpha: 0.24 },
+                        { sp: spreadRad * 0.34, wMult: 0.56, alpha: 0.20 }
+                    ];
+                    for (const ly of layers) {
+                        const w = bw * ly.wMult;
+                        sctx.globalAlpha = ly.alpha;
+                        sctx.beginPath();
+                        sctx.moveTo(x0, y0 - w);
+                        sctx.arc(x0, y0, len, -ly.sp, ly.sp);
+                        sctx.lineTo(x0, y0 + w);
+                        sctx.closePath();
+                        sctx.fill();
+                    }
                 }
                 this._coneStampCache.set(key, stamp);
             }
@@ -14124,14 +14147,14 @@ class RetroRenderer {
             }
         };
 
-        const addHeadlightCone = (sx, sy, angle, lenPx, spreadRad, baseHalfWPx, innerCol, midCol) => {
+        const addHeadlightCone = (sx, sy, angle, lenPx, spreadRad, baseHalfWPx, innerCol, midCol, isAutoRoadWash = false) => {
             const x0 = sx * scale;
             const y0 = sy * scale;
             const len = Math.max(12, lenPx * scale);
             const bw = Math.max(1.5, (baseHalfWPx || 2.0) * scale);
             const cosA = Math.cos(angle);
             const sinA = Math.sin(angle);
-            const stamp = getConeStamp(`cone|${innerCol}|${midCol}`, innerCol, midCol);
+            const stamp = getConeStamp(`cone|${isAutoRoadWash ? "auto" : "std"}|${innerCol}|${midCol}`, innerCol, midCol, isAutoRoadWash);
             if (useAlphaCutout) {
                 let slot = nightCones[nightConeCount];
                 if (!slot) {
@@ -14417,84 +14440,121 @@ class RetroRenderer {
             // Headlights are rigidly mounted to the front bumper: always aligned straight with the vehicle chassis (v.angle)
             const beamAng = v.angle;
 
-            // Warm ambient glow around the vehicle chassis (or bright marine deck halo for boats!)
+            // Subtle chassis silhouette visibility (kept low on cars so hood & radiator grille stay sleek and dark behind the headlamps, just like real night photos!)
             if (isWaterCraft) {
                 addLightPool(sc.x, sc.y, 58 * pxScale, "rgba(220, 248, 255, 0.74)", "rgba(56, 189, 248, 0.28)");
             } else if (v.specKey === "E_SCOOTER") {
-                addLightPool(sc.x, sc.y, 34 * pxScale, "rgba(80, 255, 160, 0.56)", "rgba(34, 211, 238, 0.18)");
+                addLightPool(sc.x, sc.y, 32 * pxScale, "rgba(80, 255, 160, 0.52)", "rgba(34, 211, 238, 0.16)");
             } else {
-                addLightPool(sc.x, sc.y, (v.specKey === "BMX_BIKE" ? 28 : 38) * pxScale, "rgba(200, 215, 255, 0.42)", "rgba(100, 130, 190, 0.15)");
+                addLightPool(sc.x, sc.y, (v.specKey === "BMX_BIKE" ? 24 : 28) * pxScale, "rgba(195, 210, 245, 0.22)", "rgba(95, 120, 175, 0.08)");
             }
 
-            // Independent Per-Lamp Headlight Cones & Bulbs:
-            // Cars/Trucks cast TWO separate left/right beams (FL & FR) and Motorcycles/Scooters cast their single central headlamp (FM),
-            // so a smashed left lamp produces a true asymmetric "one-eyed" ("borgne") right-only beam, loose wiring flickers live,
-            // failing regulators glow warm amber, and dented housings project slightly skewed beams!
+            // Photographic Automotive & Motorcycle Night Headlights:
+            // - 2 crisp, distinct projector/halogen bulbs at the left & right corners (with dark unlit grille between them)
+            // - 1 SINGLE unified, silky-feathered dipped low-beam road wash ahead (NEVER 2 overlapping cones -> ZERO "3-beam trident"!)
+            // - Seamlessly shifts & narrows to a single side when one bulb is broken ("voiture borgne") or stutters when loose!
             const isBike = v.specKey === "BMX_BIKE";
             const isScoot = v.specKey === "E_SCOOTER";
-            const fullBeamLen = (isBike ? 52 : (isScoot ? 86 : (v.isMotorcycle ? 142 : (v.driver === "PLAYER" ? 186 : 158)))) * pxScale;
+            const fullBeamLen = (isBike ? 52 : (isScoot ? 86 : (v.isMotorcycle ? 144 : (v.driver === "PLAYER" ? 188 : 160)))) * pxScale;
             const headCount = (v.isMotorcycle || isWaterCraft) ? 1 : 2;
-            const perLampSpread = isBike ? 0.26 : (isScoot ? 0.20 : ((v.isMotorcycle || isWaterCraft) ? 0.22 : 0.23));
-            const perLampHalfW = (v.isMotorcycle || isWaterCraft) ? (2.2 * pxScale) : (3.1 * pxScale);
 
+            let bL = 1.0, bR = 1.0, wL = 0.0, wR = 0.0, skL = 0.0, skR = 0.0;
+            if (!isWaterCraft && !isBike && typeof v.getLampLiveOutput === "function") {
+                const o0 = v.getLampLiveOutput(0, this.time);
+                bL = o0.brightness;
+                wL = o0.warmDrop || 0;
+                skL = o0.skew || 0;
+                if (headCount === 2) {
+                    const o1 = v.getLampLiveOutput(1, this.time);
+                    bR = o1.brightness;
+                    wR = o1.warmDrop || 0;
+                    skR = o1.skew || 0;
+                } else {
+                    bR = 0.0;
+                }
+            } else if (headCount === 1) {
+                bR = 0.0;
+            }
+
+            // 1) Crisp Individual Headlight Lens Flares & Tight Forward Exit Glow (pushed +3.5px forward so hood stays dark!)
             for (let hi = 0; hi < headCount; hi++) {
+                const lBr = hi === 0 ? bL : bR;
+                if (lBr <= 0.04) continue;
+                const lWarm = (hi === 0 ? wL : wR) > 0.45;
                 const lat = headCount === 1 ? 0 : (hi === 0 ? -latSpread : latSpread);
-                const lampOut = (!isWaterCraft && !isBike && typeof v.getLampLiveOutput === "function")
-                    ? v.getLampLiveOutput(hi, this.time)
-                    : { brightness: 1.0, warmDrop: 0.0, skew: 0.0, state: 0 };
-                const lBr = lampOut.brightness;
-                if (lBr <= 0.04) continue; // Shattered or momentarily cut-out intermittent headlight emits ZERO light on that side!
-
                 const hx = v.x + cosA * frontDist - sinA * lat;
                 const hy = v.y + sinA * frontDist + cosA * lat;
                 const hSc = this.worldToScreen(hx, hy, vz);
-                const indivAng = beamAng + (lampOut.skew || 0);
-                const indivLen = fullBeamLen * (0.48 + 0.52 * lBr);
-                const isWarmDrop = (lampOut.warmDrop || 0) > 0.45;
-
-                const coneInner = isScoot
-                    ? (isWarmDrop ? "rgba(255, 224, 150, 0.72)" : "rgba(220, 255, 245, 0.96)")
-                    : (isWarmDrop ? "rgba(255, 206, 112, 0.74)" : "rgba(255, 250, 225, 0.96)");
-                const coneMid = isScoot
-                    ? (isWarmDrop ? "rgba(225, 165, 75, 0.30)" : "rgba(110, 240, 220, 0.48)")
-                    : (isWarmDrop ? "rgba(220, 142, 48, 0.32)" : "rgba(215, 232, 255, 0.48)");
-
-                addHeadlightCone(
-                    hSc.x,
-                    hSc.y,
-                    indivAng,
-                    indivLen,
-                    perLampSpread,
-                    perLampHalfW,
-                    coneInner,
-                    coneMid
-                );
-                if (!useAlphaCutout) {
-                    highResCones.push({
-                        x: hSc.x,
-                        y: hSc.y,
-                        angle: indivAng,
-                        len: indivLen * 0.92,
-                        spread: perLampSpread * 0.88,
-                        baseHalfW: perLampHalfW,
-                        col0: isWarmDrop ? "rgba(255, 205, 115, 0.16)" : (isScoot ? "rgba(180, 255, 240, 0.20)" : "rgba(255, 250, 220, 0.20)"),
-                        col1: isWarmDrop ? "rgba(210, 130, 45, 0.05)" : "rgba(180, 220, 255, 0.06)"
-                    });
-                }
+                const fwdPoolSc = this.worldToScreen(hx + cosA * 4.5, hy + sinA * 4.5, vz);
 
                 addLightPool(
-                    hSc.x,
-                    hSc.y,
-                    ((v.isMotorcycle || isWaterCraft) ? 18 : 20) * pxScale * (0.55 + 0.45 * lBr),
-                    isWarmDrop ? "rgba(255, 205, 118, 0.62)" : "rgba(255, 250, 225, 0.72)",
-                    isWarmDrop ? "rgba(215, 140, 50, 0.20)" : "rgba(210, 230, 255, 0.24)"
+                    fwdPoolSc.x,
+                    fwdPoolSc.y,
+                    ((v.isMotorcycle || isWaterCraft) ? 13 : 12.5) * pxScale * (0.65 + 0.35 * lBr),
+                    lWarm ? "rgba(255, 224, 152, 0.58)" : "rgba(255, 250, 232, 0.65)",
+                    lWarm ? "rgba(220, 165, 80, 0.16)" : "rgba(215, 230, 250, 0.18)"
                 );
                 highResFlares.push({
                     x: hSc.x,
                     y: hSc.y,
-                    r: ((v.isMotorcycle || isWaterCraft) ? 6.2 : 5.8) * pxScale * (0.55 + 0.45 * lBr),
-                    col: isWarmDrop ? "rgba(255, 210, 120, 0.88)" : "rgba(255, 252, 230, 0.95)"
+                    r: ((v.isMotorcycle || isWaterCraft) ? 5.4 : 4.8) * pxScale * (0.65 + 0.35 * lBr),
+                    col: lWarm ? "rgba(255, 228, 158, 0.92)" : "rgba(255, 252, 236, 0.96)"
                 });
+            }
+
+            // 2) ONE Unified Cohesive Road-Wash Beam per Vehicle (Zero Additive Center Overlap!)
+            const activeSum = headCount === 1 ? bL : (bL + bR);
+            if (activeSum > 0.05) {
+                const maxBr = headCount === 1 ? bL : Math.max(bL, bR);
+                const minBr = headCount === 1 ? 0 : Math.min(bL, bR);
+                const dualBalance = headCount === 2 && maxBr > 0.01 ? (minBr / maxBr) : 0.0; // 1.0 = full dual beam, 0.0 = one-eyed ("borgne")!
+                const effLat = headCount === 2 ? (latSpread * (bR - bL) / activeSum) : 0.0;
+                const effSkew = headCount === 2 ? ((skL * bL + skR * bR) / activeSum) : skL;
+                const effWarm = headCount === 2 ? ((wL * bL + wR * bR) / activeSum) : wL;
+
+                const bxWorld = v.x + cosA * frontDist - sinA * effLat;
+                const byWorld = v.y + sinA * frontDist + cosA * effLat;
+                const bSc = this.worldToScreen(bxWorld, byWorld, vz);
+
+                const effSpread = isBike
+                    ? 0.26
+                    : (isScoot ? 0.20 : ((v.isMotorcycle || isWaterCraft) ? 0.21 : (0.185 + 0.105 * dualBalance)));
+                const effHalfW = (v.isMotorcycle || isWaterCraft)
+                    ? (2.2 * pxScale)
+                    : ((2.5 + (latSpread - 0.6) * dualBalance) * pxScale);
+                const effLen = fullBeamLen * (headCount === 2 ? (0.82 + 0.18 * dualBalance) : 1.0) * (0.58 + 0.42 * maxBr);
+                const isWarmWash = effWarm > 0.45;
+
+                const washInner = isScoot
+                    ? (isWarmWash ? "rgba(255, 232, 175, 0.78)" : "rgba(220, 255, 245, 0.92)")
+                    : (isWarmWash ? "rgba(255, 226, 162, 0.78)" : "rgba(255, 249, 228, 0.92)");
+                const washMid = isScoot
+                    ? (isWarmWash ? "rgba(225, 180, 105, 0.32)" : "rgba(110, 240, 220, 0.44)")
+                    : (isWarmWash ? "rgba(225, 178, 108, 0.34)" : "rgba(228, 234, 248, 0.44)");
+
+                addHeadlightCone(
+                    bSc.x,
+                    bSc.y,
+                    beamAng + effSkew,
+                    effLen,
+                    effSpread,
+                    effHalfW,
+                    washInner,
+                    washMid,
+                    !isWaterCraft
+                );
+                if (!useAlphaCutout) {
+                    highResCones.push({
+                        x: bSc.x,
+                        y: bSc.y,
+                        angle: beamAng + effSkew,
+                        len: effLen * 0.92,
+                        spread: effSpread * 0.88,
+                        baseHalfW: effHalfW,
+                        col0: isWarmWash ? "rgba(255, 224, 160, 0.16)" : (isScoot ? "rgba(180, 255, 240, 0.20)" : "rgba(255, 249, 226, 0.20)"),
+                        col1: "rgba(205, 220, 245, 0.06)"
+                    });
+                }
             }
 
             // Rear Red Taillights / Brake Lights (independent per-side RL/RR or central Moto RM!)
@@ -14517,14 +14577,14 @@ class RetroRenderer {
                     addLightPool(
                         tSc.x,
                         tSc.y,
-                        (isBraking ? 25 : 16) * pxScale * (0.55 + 0.45 * tBr),
-                        isBraking ? "rgba(255, 40, 65, 0.84)" : "rgba(235, 30, 55, 0.54)",
-                        "rgba(180, 15, 35, 0.20)"
+                        (isBraking ? 24 : 15) * pxScale * (0.60 + 0.40 * tBr),
+                        isBraking ? "rgba(255, 40, 65, 0.84)" : "rgba(235, 30, 55, 0.52)",
+                        "rgba(180, 15, 35, 0.18)"
                     );
                     highResFlares.push({
                         x: tSc.x,
                         y: tSc.y,
-                        r: (isBraking ? 5.5 : 4.2) * pxScale * (0.55 + 0.45 * tBr),
+                        r: (isBraking ? 5.2 : 4.0) * pxScale * (0.60 + 0.40 * tBr),
                         col: isBraking ? "rgba(255, 45, 70, 0.95)" : "rgba(255, 30, 55, 0.78)"
                     });
                 }
