@@ -1100,10 +1100,9 @@ class Vehicle {
         this.bombTickSecond = 5;
         this.resellValue = spec.maxSpeed > 420 ? 500 : (spec.maxSpeed > 370 ? 350 : 200);
 
-        // Realistic Independent Per-Lamp Electrical & Optical Damage System:
+        // True Physics-Driven Per-Lamp Impact & G-Force Loose-Contact System (ZERO automated timer sine-loops!):
         // Slots: [0 = Front-Left / Moto Front, 1 = Front-Right, 2 = Rear-Left / Moto Rear, 3 = Rear-Right]
-        // States: 0 = INTACT, 1 = INTERMITTENT (loose wire flicker), 2 = DYING_DIM (warm voltage drop), 3 = SHATTERED (dead)
-        // Uses an isolated per-vehicle SplitMix32 state so lamp instantiation & crash rolls have zero global PRNG side-effects!
+        // States: 0 = INTACT, 1 = LOOSE_CONTACT (only stutters/toggles under physical G-force jolts!), 2 = CRACKED_DIM, 3 = SHATTERED
         let lHash = 2166136261;
         const idS = String(id || "");
         for (let ci = 0; ci < idS.length; ci++) {
@@ -1113,12 +1112,18 @@ class Vehicle {
         this._lampRng = (lHash || 0x9e3779b9) >>> 0;
         this.lampStates = [0, 0, 0, 0];
         this.lampSkews = [0, 0];
-        this.lampSeeds = [
-            (lHash % 4300) * 0.01 + 1.7,
-            ((lHash >>> 6) % 4300) * 0.01 + 14.9,
-            ((lHash >>> 12) % 4300) * 0.01 + 28.3,
-            ((lHash >>> 18) % 4300) * 0.01 + 39.1
+        // Per-mount physical structural toughness (78..148) so corners resist differently based on physical construction
+        this.lampMaxIntegrity = [
+            78 + (lHash % 71),
+            78 + ((lHash >>> 6) % 71),
+            78 + ((lHash >>> 12) % 71),
+            78 + ((lHash >>> 18) % 71)
         ];
+        this.lampIntegrity = this.lampMaxIntegrity.slice();
+        this.lampContactOn = [true, true, true, true];
+        this.lampJoltTimers = [0, 0, 0, 0];
+        this._prevLampVx = 0;
+        this._prevLampVy = 0;
         this._lampOutTmp = { brightness: 1.0, warmDrop: 0.0, skew: 0.0, state: 0 };
     }
 
@@ -1145,7 +1150,48 @@ class Vehicle {
         this.lampStates[3] = (m >> 6) & 3;
     }
 
-    getLampLiveOutput(slotIdx = 0, timeSec = 0) {
+    triggerLampPhysicalJolt(joltImpulse = 1.0) {
+        if (!this.lampStates || !this.lampJoltTimers || !this.lampContactOn) return;
+        for (let i = 0; i < 4; i++) {
+            const st = this.lampStates[i];
+            if (st !== 1 && st !== 2) continue;
+            // Only a real physical shock/G-force jolt disturbs a loose bulb connector!
+            if (st === 1) {
+                this.lampJoltTimers[i] = Math.max(this.lampJoltTimers[i] || 0, Math.min(0.24, 0.07 + joltImpulse * 0.08));
+                // Strong physical jolt can knock a lit loose wire OFF, or snap an unlit loose wire BACK ON!
+                const toggleProb = this.lampContactOn[i] ? Math.min(0.45, 0.14 * joltImpulse) : Math.min(0.72, 0.38 * joltImpulse);
+                if (this._nextLampRand((i + 1) * 3571 + Math.round(joltImpulse * 100)) < toggleProb) {
+                    this.lampContactOn[i] = !this.lampContactOn[i];
+                }
+            } else if (st === 2 && joltImpulse > 1.2) {
+                this.lampJoltTimers[i] = Math.max(this.lampJoltTimers[i] || 0, 0.08);
+            }
+        }
+    }
+
+    updateLampPhysics(dt) {
+        if (!this.lampStates || dt <= 0) return;
+        const anyFaulty = (this.lampStates[0] | this.lampStates[1] | this.lampStates[2] | this.lampStates[3]) !== 0;
+        const curVx = this.vx || 0;
+        const curVy = this.vy || 0;
+        if (anyFaulty) {
+            const accelG = Math.hypot(curVx - (this._prevLampVx || 0), curVy - (this._prevLampVy || 0)) / Math.max(0.004, dt);
+            // Hard braking, handbrake drift snap, jump landing, or violent acceleration (> 520 px/s²) physically jolts loose lamp wiring!
+            // Smooth cruising or standing still produces 0 G-jolt -> ZERO automated blinking!
+            if (accelG > 520) {
+                this.triggerLampPhysicalJolt(Math.min(2.2, (accelG - 480) / 420));
+            }
+            for (let i = 0; i < 4; i++) {
+                if (this.lampJoltTimers[i] > 0) {
+                    this.lampJoltTimers[i] = Math.max(0, this.lampJoltTimers[i] - dt);
+                }
+            }
+        }
+        this._prevLampVx = curVx;
+        this._prevLampVy = curVy;
+    }
+
+    getLampLiveOutput(slotIdx = 0, _timeSec = 0) {
         const out = this._lampOutTmp || (this._lampOutTmp = { brightness: 1.0, warmDrop: 0.0, skew: 0.0, state: 0 });
         const st = (this.lampStates && this.lampStates[slotIdx]) ? this.lampStates[slotIdx] : 0;
         const skew = (slotIdx <= 1 && this.lampSkews) ? (this.lampSkews[slotIdx] || 0) : 0;
@@ -1162,152 +1208,124 @@ class Vehicle {
             out.skew = 0.0;
             return out;
         }
-        const seed = (this.lampSeeds && this.lampSeeds[slotIdx] !== undefined) ? this.lampSeeds[slotIdx] : (slotIdx * 13.7 + 3.1);
-        const spdVib = Math.min(0.10, Math.abs(this.speed || 0) * 0.0003);
+        const joltRem = (this.lampJoltTimers && this.lampJoltTimers[slotIdx]) ? this.lampJoltTimers[slotIdx] : 0;
         if (st === 1) {
-            // Subtle loose-wire / filament fault: stays ON steadily ~82% of the time, with occasional brief realistic cutouts!
-            const w = Math.sin(timeSec * 13.7 + seed) * Math.cos(timeSec * 5.3 + seed * 1.63) +
-                0.28 * Math.sin(timeSec * 27.1 + seed * 0.57) - spdVib;
-            if (w < -0.52) {
-                out.brightness = 0.0;
-                out.warmDrop = 0.0;
-            } else if (w < -0.28) {
-                out.brightness = 0.48;
+            // Physics-driven loose wire: ZERO time-loop! Only stutters during an active physical `lampJoltTimers` shock,
+            // and otherwise holds its steady physical `lampContactOn` state until the next bump/hard-brake!
+            const contactOn = this.lampContactOn ? Boolean(this.lampContactOn[slotIdx]) : true;
+            if (joltRem > 0) {
+                const chatterStep = Math.floor(joltRem * 55) & 1;
+                out.brightness = chatterStep === 0 ? 0.0 : 0.62;
                 out.warmDrop = 0.45;
             } else {
-                out.brightness = 0.96;
-                out.warmDrop = 0.08;
+                out.brightness = contactOn ? 0.95 : 0.0;
+                out.warmDrop = contactOn ? 0.10 : 0.0;
             }
             return out;
         }
-        // State 2: Weakened bulb / voltage drop -> steady warm halogen low-beam (~58% brightness, rare micro-dip)
-        const dip = Math.sin(timeSec * 4.7 + seed * 1.2) * Math.sin(timeSec * 11.3 + seed * 0.4);
-        out.brightness = dip < -0.78 ? 0.22 : (0.56 + 0.08 * Math.max(0, dip));
+        // State 2: Cracked reflector / weakened bulb -> steady warm halogen low-beam (dips only during physical jolt)
+        out.brightness = joltRem > 0 ? 0.22 : 0.56;
         out.warmDrop = 0.72;
         return out;
     }
 
-    applyLocalizedLampDamage(amount, localX, localY, isExplosive = false, gameRef = null) {
+    applyLocalizedLampDamage(amount, localX, localY, isExplosive = false, gameRef = null, hitWorldX = undefined, hitWorldY = undefined) {
         if (this.destroyed || this.crushesCars || this.isTank || this.waterOnly || this.specKey === "AIRBOAT" || this.specKey === "BMX_BIKE") {
             return;
         }
-        // Modern polycarbonate automotive & motorcycle lenses survive routine bumps, scrapes, and fender-benders unscathed!
-        if (!isExplosive && amount < 11.5) {
+        // Any physical bump on an already-loose bulb jolts its connector physically!
+        if (amount >= 4.5) {
+            this.triggerLampPhysicalJolt(Math.min(2.5, amount / 9.0));
+        }
+        // STRICT IMPACT CAUSALITY:
+        // Only real player-involved collisions with substantial force (`amount >= 15.0`) can structurally damage a lamp!
+        const involvesPlayerCrash = Boolean(
+            isExplosive ||
+            this.driver === "PLAYER" ||
+            this.driver === "REMOTE" ||
+            this.damagedByPlayer ||
+            this.lastPlayerDriven
+        );
+        if (!involvesPlayerCrash || (!isExplosive && amount < 15.0)) {
             return;
         }
         if (!this.lampStates) this.lampStates = [0, 0, 0, 0];
         if (!this.lampSkews) this.lampSkews = [0, 0];
+        if (!this.lampIntegrity) this.lampIntegrity = [110, 110, 110, 110];
         const g = gameRef || this._gameRef || (typeof window !== "undefined" ? window.game : null);
         const cosA = Math.cos(this.angle || 0);
         const sinA = Math.sin(this.angle || 0);
         const hl = (this.w || 56) * 0.45;
         const hw = (this.h || 24) * 0.30;
-        const frBias = (this.w * 0.5) / 3.0;
         const isMotoLike = Boolean(this.isMotorcycle || this.specKey === "E_SCOOTER");
 
-        const rollSingleLamp = (slot, effAmt, isPrimaryCorner = true) => {
-            if (effAmt < 11.5 && !isExplosive) return;
+        // Exact world-space impact point (reconstructed from localX/localY if hitWorldX was omitted)
+        const hx = hitWorldX !== undefined ? hitWorldX : (this.x + cosA * localX - sinA * localY);
+        const hy = hitWorldY !== undefined ? hitWorldY : (this.y + sinA * localX + cosA * localY);
+        const hitRadius = isExplosive ? 64.0 : (isMotoLike ? 13.5 : 13.0);
+
+        const activeSlots = isMotoLike ? [0, 2] : [0, 1, 2, 3];
+        for (let si = 0; si < activeSlots.length; si++) {
+            const slot = activeSlots[si];
             const prev = this.lampStates[slot] || 0;
-            if (prev === 3) return; // Already shattered dead
-
-            const salt = (Math.round(this.x * 7 + this.y * 13 + effAmt * 97) ^ (slot * 7919)) | 0;
-            const r = this._nextLampRand(salt);
-            let next = prev;
-
-            if (prev === 0) {
-                if (isExplosive || effAmt >= 30.0) {
-                    // Catastrophic / explosive smash: 30% survives intact, 20% intermittent, 12% dim, 38% shattered
-                    next = r < 0.30 ? 0 : (r < 0.50 ? 1 : (r < 0.62 ? 2 : 3));
-                } else if (effAmt >= 19.5) {
-                    // Heavy high-speed corner crash: 52% survives intact, 18% intermittent, 10% dim, 20% shattered!
-                    next = r < 0.52 ? 0 : (r < 0.70 ? 1 : (r < 0.80 ? 2 : 3));
-                } else {
-                    // Solid crash (11.5..19.5): 76% stays completely intact! Only 11% flicker, 6% dim, 7% shatter!
-                    next = r < 0.76 ? 0 : (r < 0.87 ? 1 : (r < 0.93 ? 2 : 3));
-                }
-                // Subtle realistic housing misalignment (max ±2.8°, never cross-eyed!) only on heavy direct corner hits
-                if (slot <= 1 && next !== 3 && isPrimaryCorner && effAmt >= 15.0 && this._nextLampRand(salt + 17) < 0.35) {
-                    const skewDir = slot === 0 ? -1 : 1;
-                    this.lampSkews[slot] = Math.max(-0.048, Math.min(0.048, (this.lampSkews[slot] || 0) + skewDir * (0.018 + this._nextLampRand(salt + 61) * 0.025)));
-                }
-            } else {
-                // Subsequent heavy hit on an already faulty lamp: 48% shatters, 36% stays faulty, 16% jolts loose wire back on!
-                if (isExplosive || effAmt >= 24.0) {
-                    next = r < 0.68 ? 3 : prev;
-                } else if (r < 0.48) {
-                    next = 3;
-                } else if (r < 0.84) {
-                    next = prev;
-                } else {
-                    next = 0;
-                }
-            }
-
-            this.lampStates[slot] = next;
-            if (next === prev) return;
+            if (prev === 3) continue;
 
             const isFront = slot <= 1;
-            const lat = isMotoLike ? 0 : (slot === 0 || slot === 2 ? -hw : hw);
+            const lat = isMotoLike ? 0 : ((slot === 0 || slot === 2) ? -hw : hw);
             const lxW = this.x + cosA * (isFront ? hl : -hl) - sinA * lat;
             const lyW = this.y + sinA * (isFront ? hl : -hl) + cosA * lat;
 
+            // True 2D Euclidean Hitbox Check against the physical lamp mount!
+            // Hitting a door, rear quarter, or opposite corner has `dist > hitRadius` -> 0 structural damage to this lamp!
+            const distToLamp = Math.hypot(hx - lxW, hy - lyW);
+            if (distToLamp > hitRadius) continue;
+
+            const contactDirectness = isExplosive ? 1.0 : Math.max(0.18, 1.0 - (distToLamp / (hitRadius + 3.5)));
+            const structLoss = (isExplosive ? (amount + 45) : Math.max(0, amount - 13.5) * 6.8) * contactDirectness;
+            if (structLoss <= 0.5) continue;
+
+            this.lampIntegrity[slot] = Math.max(0, (this.lampIntegrity[slot] || 100) - structLoss);
+            const rem = this.lampIntegrity[slot];
+            const maxInt = (this.lampMaxIntegrity && this.lampMaxIntegrity[slot]) ? this.lampMaxIntegrity[slot] : 110;
+            // Structural failure mode determined physically by remaining mount integrity + housing construction!
+            let next = prev;
+            if (rem <= 0) {
+                next = 3; // Direct smash exceeded lens/bulb strength -> shattered!
+            } else if (rem <= 22) {
+                // Mount severely bent: either cracked dim reflector (2) or loose wire harness (1) depending on mount construction
+                next = (maxInt & 1) === 0 ? 2 : 1;
+            } else if (rem <= 46) {
+                next = 1; // Loose connector: only stutters on physical jolts!
+            } else {
+                next = 0; // Absorbed by bumper/fender -> headlight stays 100% intact!
+            }
+
+            if (slot <= 1 && next !== 3 && rem < 68) {
+                const skewDir = slot === 0 ? -1 : 1;
+                this.lampSkews[slot] = Math.max(-0.045, Math.min(0.045, skewDir * ((68 - rem) / 68) * 0.042));
+            }
+
+            this.lampStates[slot] = next;
+            if (next === 1) {
+                this.lampJoltTimers[slot] = 0.18;
+                this.lampContactOn[slot] = (maxInt % 3) !== 0; // Some loose hits stay lit until next bump, some cut out until next bump!
+            }
+            if (next === prev) continue;
+
             if (next === 3 && g && this.driver === "PLAYER") {
                 const shardType = isFront ? "GLASS" : "TAIL_GLASS";
-                this.spawnDetachedCarPart(g, shardType, lxW, lyW, (this.angle || 0) + (isFront ? 0 : Math.PI) + (this._nextLampRand(salt + 83) - 0.5) * 0.6, 76 + effAmt, 3.0, 3.0, 0.20, 1);
+                this.spawnDetachedCarPart(g, shardType, lxW, lyW, (this.angle || 0) + (isFront ? 0 : Math.PI), 76 + amount, 3.0, 3.0, 0.20, 1);
                 if (g.audio && typeof g.audio.playGlassSmash === "function") {
                     g.audio.playGlassSmash();
                 }
             }
-
             if (this.driver === "PLAYER" && isFront && (next === 3 || next === 1) && g && typeof g.addFloatingText === "function") {
                 const nowMs = typeof performance !== "undefined" ? performance.now() : 0;
                 if (nowMs - (this._lastLampFeedbackMs || 0) > 6500) {
                     this._lastLampFeedbackMs = nowMs;
                     const sideLbl = isMotoLike ? "HEADLAMP" : (slot === 0 ? "LEFT HEADLIGHT" : "RIGHT HEADLIGHT");
-                    g.addFloatingText(lxW, lyW - 22, next === 3 ? `💡 ${sideLbl} BROKEN` : `💡 ${sideLbl} FLICKER`, "#facc15");
+                    g.addFloatingText(lxW, lyW - 22, next === 3 ? `💡 ${sideLbl} BROKEN` : `💡 ${sideLbl} LOOSE WIRE`, "#facc15");
                 }
-            }
-        };
-
-        if (isExplosive) {
-            rollSingleLamp(0, amount + 16, true);
-            if (!isMotoLike) rollSingleLamp(1, amount + 16, true);
-            rollSingleLamp(2, amount + 16, true);
-            if (!isMotoLike) rollSingleLamp(3, amount + 16, true);
-            return;
-        }
-
-        if (isMotoLike) {
-            if (localX >= -frBias * 0.5) {
-                rollSingleLamp(0, amount, true);
-            } else {
-                rollSingleLamp(2, amount, true);
-            }
-            return;
-        }
-
-        // 4-Wheeler Localized Corner Routing (strictly Front-Left, Front-Right, Rear-Left, or Rear-Right on real impacts >= 11.5):
-        if (localX > frBias * 0.60) {
-            const hitLeft = localY <= hw * 0.22;
-            const hitRight = localY >= -hw * 0.22;
-            if (hitLeft && !hitRight) {
-                rollSingleLamp(0, amount, true);
-            } else if (hitRight && !hitLeft) {
-                rollSingleLamp(1, amount, true);
-            } else {
-                rollSingleLamp(0, amount * (0.82 + this._nextLampRand(107) * 0.26), true);
-                rollSingleLamp(1, amount * (0.82 + this._nextLampRand(109) * 0.26), true);
-            }
-        } else if (localX < -frBias * 0.60) {
-            const hitLeft = localY <= hw * 0.22;
-            const hitRight = localY >= -hw * 0.22;
-            if (hitLeft && !hitRight) {
-                rollSingleLamp(2, amount, true);
-            } else if (hitRight && !hitLeft) {
-                rollSingleLamp(3, amount, true);
-            } else {
-                rollSingleLamp(2, amount * (0.82 + this._nextLampRand(113) * 0.26), true);
-                rollSingleLamp(3, amount * (0.82 + this._nextLampRand(127) * 0.26), true);
             }
         }
     }
@@ -1724,9 +1742,9 @@ class Vehicle {
             this.damageDeltaBits |= (1 << CAR_DAMAGE_DELTA.WS);
         }
 
-        // Localized, non-repetitive per-lamp electrical/optical damage (only on substantial impacts >= 11.5!)
-        if (amount >= 11.5 || isExplosive) {
-            this.applyLocalizedLampDamage(amount, localX, localY, isExplosive, g);
+        // True 2D hitbox + structural integrity per-lamp impact physics (also jolts existing loose connectors on bumps >= 4.5!)
+        if (amount >= 4.5 || isExplosive) {
+            this.applyLocalizedLampDamage(amount, localX, localY, isExplosive, g, hitX, hitY);
         }
 
         // Progressive 3D Detachable Car Parts, Shattered Glass & Trim Debris on Impact!
@@ -1910,6 +1928,15 @@ class Vehicle {
         if (this.lampSkews) {
             this.lampSkews[0] = 0;
             this.lampSkews[1] = 0;
+        }
+        if (this.lampIntegrity && this.lampMaxIntegrity) {
+            for (let li = 0; li < 4; li++) this.lampIntegrity[li] = this.lampMaxIntegrity[li];
+        }
+        if (this.lampContactOn) {
+            this.lampContactOn[0] = true; this.lampContactOn[1] = true; this.lampContactOn[2] = true; this.lampContactOn[3] = true;
+        }
+        if (this.lampJoltTimers) {
+            this.lampJoltTimers[0] = 0; this.lampJoltTimers[1] = 0; this.lampJoltTimers[2] = 0; this.lampJoltTimers[3] = 0;
         }
     }
 
@@ -3770,9 +3797,6 @@ class Vehicle {
                 obstacleSpeed < 10
             );
             this.aiState = stoppedAtSignalNow ? "STOPPED_LIGHT" : (leadStoppedAtLight ? "STOPPED_QUEUE" : "FOLLOWING");
-            if (closestBumperGap < 50 && (isPlayerBlocking || (closestEntity && closestEntity.kind === "CIVILIAN"))) {
-                this.aiFlashHeadlightsTimer = Math.max(this.aiFlashHeadlightsTimer || 0, 0.85);
-            }
             if (stoppedAtSignalNow) {
                 desiredThrottle = 0;
                 if (closestBumperGap <= minStopGap) {
@@ -5855,6 +5879,7 @@ class Vehicle {
             this.wobbleTimer = Math.max(0, this.wobbleTimer - dt);
             this.visualSteerYaw = Math.sin((game && game.renderer ? game.renderer.time : performance.now() * 0.001) * 46.0) * 0.22 * (this.wobbleTimer / 0.45);
         }
+        this.updateLampPhysics(dt);
 
         // Control inputs
         let throttle = 0;

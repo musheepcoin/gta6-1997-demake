@@ -3914,64 +3914,77 @@ function runSimulations() {
     }
 
     // -------------------------------------------------------------------------
-    // SCENARIO 60: Photographic Unified Night Beam (Zero 3-Ray Overlap) & Grounded Rarer Per-Lamp Damage
+    // SCENARIO 60: True Physics-Driven Lamp Hitboxes, Structural Integrity & G-Force Loose Contacts (ZERO Timer Loops!)
     // -------------------------------------------------------------------------
-    console.log("── SCENARIO 60: Photographic Unified Night Beam (Zero 3-Ray Overlap) & Grounded Rarer Per-Lamp Damage ──");
+    console.log("── SCENARIO 60: True Physics-Driven Lamp Hitboxes, Structural Integrity & G-Force Loose Contacts (ZERO Timer Loops!) ──");
     {
         const { g: g60, sandbox: sb60 } = createGameInstance(cmpBuf);
         g60.vehicles.length = 0;
 
-        // 1A. Routine bumps & moderate scrapes (amount = 8.5 < 11.5) MUST NEVER break or glitch headlights!
-        let minorFaults = 0;
+        // 1A. Side-door hits, center-fender scrapes (outside 13px lamp hitbox), minor bumps (< 15), & AI-only hits MUST do 0 lamp damage!
+        let nonHitboxFaults = 0;
         for (let k = 0; k < 40; k++) {
-            const cMinor = sb60.makeVeh(`lamp_minor_${k}`, "CHALLENGER_RT", 445.5 * 64, 250.0 * 64, 0);
-            cMinor.receiveImpactDamage(8.5, cMinor.x + 22, cMinor.y - 11, false, g60);
-            if (cMinor.getLampStateMask() !== 0 || Math.abs(cMinor.lampSkews[0] || 0) > 0) minorFaults++;
+            const cDoor = sb60.makeVeh(`lamp_door_${k}`, "CHALLENGER_RT", 445.5 * 64, 250.0 * 64, 0);
+            cDoor.driver = "PLAYER";
+            // Heavy hit on left side door (x + 2, y - 13 -> 24px away from Front-Left lamp at x + 26, y - 8!)
+            cDoor.receiveImpactDamage(30.0, cDoor.x + 2, cDoor.y - 13, false, g60);
+            // Minor bump right on the Front-Left lamp (amount = 12.0 < 15.0)
+            cDoor.receiveImpactDamage(12.0, cDoor.x + 26, cDoor.y - 8, false, g60);
+            if (cDoor.getLampStateMask() !== 0) nonHitboxFaults++;
         }
-        assert(minorFaults === 0, `Routine fender-benders & scrapes (amount=8.5) leave 100% of headlights intact (faults=${minorFaults}/40)`);
+        assert(nonHitboxFaults === 0, `True 2D lamp hitboxes: heavy side-door hits & minor bumper taps leave 100% of lamps intact (faults=${nonHitboxFaults}/40)`);
 
-        // 1B. Heavy localized Front-Left crashes (amount = 21.0 >= 19.5) across 120 sedans:
-        //     - Right Headlight (slot 1) & Rear Taillights (slots 2, 3) MUST remain 100% untouched ("voiture borgne" isolation)
-        //     - Left Headlight (slot 0) mostly survives intact (~52%) while non-repetitively producing Intermittent, Dim, & Shattered states!
+        // 1B. Direct heavy collisions right onto Front-Left lamp mount (x + 26, y - 8, amount = 24.5..33.3) across 120 sedans:
+        //     - Right Headlight (1) & Rear Taillights (2, 3) stay 100% untouched (outside hitbox!)
+        //     - Per-mount structural integrity (78..148) naturally produces surviving Intact, Loose-Wire, Dimmed, & Shattered states!
         const stateCounts = [0, 0, 0, 0];
         let rightOrRearTouched = 0;
         for (let k = 0; k < 120; k++) {
-            const c = sb60.makeVeh(`lamp_car_${k}`, "CHALLENGER_RT", 445.5 * 64, 250.0 * 64, 0);
-            c.receiveImpactDamage(21.0, c.x + 22, c.y - 11, false, g60);
+            const c = sb60.makeVeh(`lamp_car_${k}`, "CHALLENGER_RT", 445.5 * 64 + k * 3, 250.0 * 64, 0);
+            c.damagedByPlayer = true;
+            const varAmt = 24.5 + (k % 5) * 2.2;
+            c.receiveImpactDamage(varAmt, c.x + 26, c.y - 8, false, g60);
             stateCounts[c.lampStates[0]]++;
             if (c.lampStates[1] !== 0 || c.lampStates[2] !== 0 || c.lampStates[3] !== 0) {
                 rightOrRearTouched++;
             }
         }
         assert(
-            rightOrRearTouched === 0 && stateCounts[0] >= 45 && stateCounts[1] >= 8 && stateCounts[2] >= 4 && stateCounts[3] >= 10,
-            `Heavy Front-Left crashes isolate FL lamp (otherLampsTouched=${rightOrRearTouched}) with grounded survival: Intact=${stateCounts[0]}/120, Intermittent=${stateCounts[1]}, Dim=${stateCounts[2]}, Shattered=${stateCounts[3]}`
+            rightOrRearTouched === 0 && stateCounts[0] >= 20 && stateCounts[1] >= 10 && stateCounts[2] >= 4 && stateCounts[3] >= 10,
+            `Physical mount integrity on FL hitbox isolates FL (otherTouched=${rightOrRearTouched}) & yields varied states: Intact=${stateCounts[0]}/120, Loose=${stateCounts[1]}, Dim=${stateCounts[2]}, Shattered=${stateCounts[3]}`
         );
 
-        // 2. Verify subtle realistic electrical behavior (Intermittent stays mostly ON with brief cutouts; Dim stays ~0.58 warm halogen)
+        // 2. Verify ZERO automated time-based blinking when stationary/cruising, & real G-force jolt chatter on braking/bumps!
         const testCar = sb60.makeVeh("lamp_live_car", "MINT_STALLION", 445.5 * 64, 251.0 * 64, 0);
         testCar.driver = "PLAYER";
-        testCar.lampStates = [1, 0, 3, 2]; // FL=Intermittent, FR=Intact, RL=Shattered, RR=DyingDim
-        let minFl = 1.0, maxFl = 0.0, onFrames = 0;
+        testCar.lampStates = [1, 0, 3, 2];
+        testCar.lampContactOn = [true, true, true, true];
+        testCar.lampJoltTimers = [0, 0, 0, 0];
+        // Pass 120 different timestamps WITHOUT any physical jolt: brightness MUST remain 100% constant (no Math.sin timer!)
+        let steadyMin = 1.0, steadyMax = 0.0;
         for (let ms = 0; ms < 120; ms++) {
-            const outFl = testCar.getLampLiveOutput(0, ms * 0.05);
-            if (outFl.brightness < minFl) minFl = outFl.brightness;
-            if (outFl.brightness > maxFl) maxFl = outFl.brightness;
-            if (outFl.brightness > 0.8) onFrames++;
+            const b = testCar.getLampLiveOutput(0, ms * 0.17).brightness;
+            if (b < steadyMin) steadyMin = b;
+            if (b > steadyMax) steadyMax = b;
         }
-        const outFr = testCar.getLampLiveOutput(1, 1.0).brightness;
-        const outRl = testCar.getLampLiveOutput(2, 1.0).brightness;
-        const outRrObj = testCar.getLampLiveOutput(3, 1.0);
+        // Now apply a real physical deceleration G-force jolt (slamming brakes from 320 -> 0 in 1/60s!)
+        testCar._prevLampVx = 320;
+        testCar.vx = 0;
+        testCar.updateLampPhysics(1 / 60);
+        const joltedBr = testCar.getLampLiveOutput(0, 5.0).brightness;
+        const outFr = testCar.getLampLiveOutput(1, 5.0).brightness;
+        const outRl = testCar.getLampLiveOutput(2, 5.0).brightness;
         assert(
-            minFl === 0 && maxFl > 0.90 && onFrames >= 70 && outFr === 1.0 && outRl === 0.0 && outRrObj.warmDrop > 0.5 && outRrObj.brightness > 0.20 && outRrObj.brightness < 0.72,
-            `Subtle electrical output verified: Intermittent FL mostly steady (${onFrames}/120 frames ON, range ${minFl.toFixed(2)}..${maxFl.toFixed(2)}), Intact FR=${outFr.toFixed(2)}, Shattered RL=${outRl.toFixed(2)}, Dim RR=${outRrObj.brightness.toFixed(2)}`
+            steadyMin === steadyMax && steadyMin > 0.90 && testCar.lampJoltTimers[0] > 0.05 && joltedBr < steadyMin && outFr === 1.0 && outRl === 0.0,
+            `ZERO timer-loop blinking when steady (${steadyMin.toFixed(2)}==${steadyMax.toFixed(2)}), & real G-force brake jolt triggers physical contact stutter (joltTimer=${testCar.lampJoltTimers[0].toFixed(2)}s, br=${joltedBr.toFixed(2)})`
         );
 
-        // 3. Verify Motorcycle non-repetitive headlamp states (heavy hit=22.0) + Unified Single-Cone Night Pass (ZERO 3-beam overlap!)
+        // 3. Verify Motorcycle physical nose hitbox + Unified Single-Cone Night Pass + Pay 'n' Spray full structural restoration
         const motoStates = new Set();
         for (let m = 0; m < 80; m++) {
-            const mb = sb60.makeVeh(`lamp_moto_${m}`, "SUPERBIKE", 445.5 * 64, 252.0 * 64, 0);
-            mb.receiveImpactDamage(22.0, mb.x + 16, mb.y, false, g60);
+            const mb = sb60.makeVeh(`lamp_moto_${m}`, "SUPERBIKE", 445.5 * 64 + m * 5, 252.0 * 64, 0);
+            mb.driver = "PLAYER";
+            mb.receiveImpactDamage(25.0 + (m % 4) * 2.5, mb.x + 18, mb.y, false, g60);
             motoStates.add(mb.lampStates[0]);
         }
         const packed = testCar.getLampStateMask();
@@ -3979,7 +3992,6 @@ function runSimulations() {
         cloneCar.applyLampStateMask(packed);
         const maskMatch = cloneCar.lampStates[0] === 1 && cloneCar.lampStates[1] === 0 && cloneCar.lampStates[2] === 3 && cloneCar.lampStates[3] === 2;
 
-        // Place ONLY testCar in camera view with no aerial/tower searchlights nearby and verify night lighting runs cleanly
         g60.map.aerialSearchHelis = [];
         g60.map.jetSkiers = [];
         g60.vehicles.length = 0;
@@ -3997,10 +4009,10 @@ function runSimulations() {
             console.error("renderNightLighting error:", err);
         }
         testCar.resetDamage();
-        const repairedClean = testCar.getLampStateMask() === 0 && testCar.lampSkews[0] === 0 && testCar.lampSkews[1] === 0;
+        const repairedClean = testCar.getLampStateMask() === 0 && testCar.lampIntegrity[0] === testCar.lampMaxIntegrity[0];
         assert(
             motoStates.size >= 3 && maskMatch && nightRenderOk && repairedClean,
-            `Motorcycle headlamp rolls varied states on heavy crashes (${motoStates.size} distinct), unified single-wash night pass=${nightRenderOk}, & Pay 'n' Spray repair=${repairedClean}`
+            `Motorcycle physical nose hitbox yields ${motoStates.size} states, unified night pass=${nightRenderOk}, & Pay 'n' Spray restores full mount integrity=${repairedClean}`
         );
         console.log("");
     }

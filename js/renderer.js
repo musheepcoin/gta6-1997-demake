@@ -12895,21 +12895,11 @@ class RetroRenderer {
                 );
                 const isReversing = isDriven && (v.speed || 0) < -10;
 
-                const turnSig = isDriven
-                    ? (v.driver === "PLAYER"
-                        ? (Math.abs(v.steerAngleRad || 0) > 0.16 ? (v.steerAngleRad > 0 ? 1 : -1) : 0)
-                        : (v.aiTurnSignal || 0))
-                    : 0;
-                const blinkOn = turnSig !== 0 && Math.sin(this.time * 11.5 + (v.sirenPhase || 0)) > 0;
-                const highBeamFlash = isDriven && (v.aiFlashHeadlightsTimer || 0) > 0 && Math.sin(this.time * 24.0) > -0.15;
-
+                // Keep front headlights 100% pure & steady on undamaged vehicles:
+                // NEVER overlay automated orange turn-signal quads or crosswalk high-beam strobes onto front headlights
+                // (which previously made undamaged cars look like one headlight was glitching whenever steering or turning!).
                 for (let li = 0; li < lampCount; li++) {
                     const lat = lampCount === 1 ? 0 : (li === 0 ? -latSpread : latSpread);
-                    const isBlinkSide = blinkOn && lat !== 0 && (
-                        turnSig === 2 ||
-                        (turnSig < 0 && lat < 0) ||
-                        (turnSig > 0 && lat > 0)
-                    );
                     // 1) Independent Per-Lamp Front Headlight Lenses (0=Intact, 1=Intermittent Flicker, 2=Warm Dying Dim, 3=Shattered Socket!)
                     const frontSlot = lampCount === 1 ? 0 : li;
                     const fOut = typeof v.getLampLiveOutput === "function"
@@ -12926,18 +12916,10 @@ class RetroRenderer {
                         const lr = 1.0;
                         const lg = 0.98 - wd * 0.25;
                         const lb = 0.88 - wd * 0.56;
-                        if (highBeamFlash) {
-                            this.pushSolidQuad3D(fx, fy, vz + airZ + totalPitchZ + 0.014, 3.8, 3.0, v.angle + (fOut.skew || 0), lr, lg, lb, 0.99 * br, SPRITE_DRAW_ORDER.CAR_ROOF);
-                        } else if (isDriven && (nfGlobal > 0.15 || fOut.state > 0)) {
+                        if (isDriven && (nfGlobal > 0.15 || fOut.state > 0)) {
                             this.pushSolidQuad3D(fx, fy, vz + airZ + totalPitchZ + 0.012, 3.0, 2.5, v.angle + (fOut.skew || 0), lr, lg, lb, (0.35 + 0.62 * br), SPRITE_DRAW_ORDER.CAR_ROOF);
                         } else if (!isVcpdCharger) {
                             this.pushSolidQuad3D(fx, fy, vz + airZ + totalPitchZ + 0.012, 2.4, 2.1, v.angle, 0.82, 0.91, 0.98, 0.82, SPRITE_DRAW_ORDER.CAR_ROOF);
-                        }
-                        if (isBlinkSide && br > 0.25) {
-                            const bLat = lat + (lat > 0 ? 1.15 : -1.15);
-                            const bfx = v.x + cosA * (frontDist - 0.4) - sinA * bLat;
-                            const bfy = v.y + sinA * (frontDist - 0.4) + cosA * bLat;
-                            this.pushSolidQuad3D(bfx, bfy, vz + airZ + totalPitchZ + 0.015, 2.8, 2.2, v.angle, 1.0, 0.68, 0.06, 0.98 * br, SPRITE_DRAW_ORDER.CAR_ROOF);
                         }
                     } else {
                         // Momentarily cut-out intermittent bulb: unlit glass housing
@@ -12962,12 +12944,6 @@ class RetroRenderer {
                         } else if (!isVcpdCharger) {
                             // Unlit dark ruby taillight housing by day / when parked
                             this.pushSolidQuad3D(rx, ry, vz + airZ - totalPitchZ + 0.012, 2.5, 2.1, v.angle, 0.58, 0.07, 0.11, 0.85, SPRITE_DRAW_ORDER.CAR_ROOF);
-                        }
-                        if (isBlinkSide && rBr > 0.25) {
-                            const bLat = lat + (lat > 0 ? 1.15 : -1.15);
-                            const brx = v.x + cosA * (rearDist + 0.4) - sinA * bLat;
-                            const bry = v.y + sinA * (rearDist + 0.4) + cosA * bLat;
-                            this.pushSolidQuad3D(brx, bry, vz + airZ - totalPitchZ + 0.015, 2.9, 2.3, v.angle, 1.0, 0.65, 0.05, 0.98 * rBr, SPRITE_DRAW_ORDER.CAR_ROOF);
                         }
                     } else {
                         this.pushSolidQuad3D(rx, ry, vz + airZ - totalPitchZ + 0.011, 2.4, 2.0, v.angle, 0.26, 0.06, 0.08, 0.75, SPRITE_DRAW_ORDER.CAR_ROOF);
