@@ -7354,23 +7354,23 @@ class LeonidaGame {
     }
 
     /* ========================================================================
-       4-DEGREE PROGRESSIVE MOTORCYCLE IMPACT, LOWSIDE/HIGHSIDE & TERMINAL WRECK
-       - Tier 1 (handled pre-wipeout): Glancing Scrape / Handlebar Tank-Slapper Wobble (stays mounted)
-       - Tier 2: Lowside Spill — short lateral bike slide, low asphalt tumble, light damage, AI biker survives stunned
-       - Tier 3: Highside Catapult — violent over-the-handlebars 3D arc, fairing/glass shards, heavy trauma, fatal AI touchdown
-       - Tier 4: Catastrophic Terminal Wreck — extreme ballistic launch, bent frame, massive sparks + ruptured fuel-tank fire!
+       4-DEGREE PROGRESSIVE MOTORCYCLE IMPACT (CALIBRATED TO REAL 0..515 PX/S SPEEDS)
+       - Tier 1 (< 155 normal): Glancing Scrape & Light Handlebar Shimmy (0 damage, stays mounted)
+       - Tier 2 (155..264 player = Hard Fishtail Shove on saddle; 95..184 AI = Gentle Tip-Over Drop in place, survives!)
+       - Tier 3 (265..394 player / 185..324 AI): Controlled Lowside Slide — bike skids intact (no auto-fire!), moderate tumble
+       - Tier 4 (>= 395 player / >= 325 AI or Tank/Heavy-Truck full-speed ram): Full Highside Catapult over hood/bars!
        ======================================================================== */
     classifyMotorcycleImpactTier(bike, strikerVeh = null, impactSpeed = 160, reason = "CRASH", playerWasOnBike = false) {
         if (reason === "PARKED_KNOCKOVER") return 2;
         const isMicro = Boolean(bike && (bike.specKey === "BMX_BIKE" || bike.specKey === "E_SCOOTER"));
         if (isMicro) {
-            return impactSpeed >= 220 ? 3 : 2;
+            return impactSpeed >= 260 ? 3 : 2;
         }
-        const isHeavyStriker = Boolean(strikerVeh && (strikerVeh.crushesCars || (strikerVeh.w || 60) >= 82));
-        if (reason === "TANK_RAM" || impactSpeed >= 355 || (isHeavyStriker && impactSpeed >= 225)) {
+        const isHeavyStriker = Boolean(strikerVeh && (strikerVeh.crushesCars || (strikerVeh.w || 60) >= 86));
+        if (reason === "TANK_RAM" || impactSpeed >= (playerWasOnBike ? 395 : 325) || (isHeavyStriker && impactSpeed >= (playerWasOnBike ? 320 : 255))) {
             return 4;
         }
-        if (impactSpeed >= (playerWasOnBike ? 195 : 155) || (isHeavyStriker && impactSpeed >= 135)) {
+        if (impactSpeed >= (playerWasOnBike ? 265 : 185) || (isHeavyStriker && impactSpeed >= 165)) {
             return 3;
         }
         return 2;
@@ -7387,13 +7387,14 @@ class LeonidaGame {
         const isMicro = (bike.specKey === "BMX_BIKE" || bike.specKey === "E_SCOOTER");
         const vz = bike.z !== undefined ? bike.z : 2.0;
         const tier = forcedTier || this.classifyMotorcycleImpactTier(bike, strikerVeh, impactSpeed, reason, playerWasOnBike);
+        const isHeavyStriker = Boolean(strikerVeh && (strikerVeh.crushesCars || (strikerVeh.w || 60) >= 86));
 
         // Normalize primary launch direction
         let dirLen = Math.hypot(launchDirX, launchDirY);
         let ldx = dirLen > 0.001 ? (launchDirX / dirLen) : Math.cos(bike.angle || 0);
         let ldy = dirLen > 0.001 ? (launchDirY / dirLen) : Math.sin(bike.angle || 0);
 
-        // Determine which flank the motorcycle lays down onto and kick it into a tier-scaled spinning asphalt slide
+        // Determine which flank the motorcycle lays down onto and kick it into a tier-scaled asphalt slide
         const bikeRightX = -Math.sin(bike.angle || 0);
         const bikeRightY = Math.cos(bike.angle || 0);
         const fallSide = ((ldx * bikeRightX + ldy * bikeRightY) >= 0) ? 1 : -1;
@@ -7405,50 +7406,56 @@ class LeonidaGame {
         bike.laidDownSide = fallSide;
         bike.lastImpactTier = tier;
         bike.laidDownSpin = tier === 2
-            ? fallSide * (4.2 + Math.min(3.2, impactSpeed * 0.018))
+            ? fallSide * (1.8 + Math.min(2.0, impactSpeed * 0.012))
             : (tier >= 4
-                ? fallSide * (12.8 + Math.min(6.0, impactSpeed * 0.024))
-                : fallSide * (6.8 + Math.min(9.5, impactSpeed * 0.032)));
+                ? fallSide * (11.5 + Math.min(6.0, impactSpeed * 0.020))
+                : fallSide * (6.2 + Math.min(6.5, impactSpeed * 0.022)));
         bike._worldModified = true;
         bike._serverDriven = false;
         bike.isStaticParked = false;
         bike.isCurbParked = false;
         bike.abandonedTimer = Math.max(bike.abandonedTimer || 0, 1.0);
 
-        // Mechanical chassis deformation, localized motorcycle headlamp/taillight fault roll (only on Tier 3+ crashes) & Tier-4 ruptured fuel tank ignition
+        // Mechanical chassis deformation & lamp fault roll:
+        // Healthy motorcycles NO LONGER burst into flames automatically on normal wall/car crashes —
+        // fuel tank ignition ONLY happens if the bike was already critically damaged (hp <= 42), crushed by a Tank/Heavy Rig, or extreme >435 px/s obliteration!
         if (tier >= 3 && typeof bike.applyLocalizedLampDamage === "function" && bike.specKey !== "BMX_BIKE") {
-            const lampSev = tier >= 4 ? 26.0 : 14.0;
-            bike.applyLocalizedLampDamage(lampSev, 12.0, fallSide * 4.0, tier >= 4, this);
+            const lampSev = tier >= 4 ? 24.0 : 13.5;
+            bike.applyLocalizedLampDamage(lampSev, 12.0, fallSide * 4.0, false, this);
         }
         if (tier >= 3) {
             bike.frontDented = true;
         }
         if (tier >= 4 && !isMicro) {
-            bike.frontDented = true;
             bike.rearDented = true;
             bike.heavyDented = true;
-            bike.hp = Math.max(28, Math.min(bike.hp || 100, 38));
-            bike.burnTimer = Math.max(bike.burnTimer || 0, 0.35);
+            const ruptureFuelTank = reason === "TANK_RAM" || isHeavyStriker || impactSpeed >= 435 || (bike.hp || 100) <= 45;
+            if (ruptureFuelTank) {
+                bike.hp = Math.max(28, Math.min(bike.hp || 100, 38));
+                bike.burnTimer = Math.max(bike.burnTimer || 0, 0.35);
+            }
             if (strikerVeh && strikerVeh.driver === "PLAYER") {
                 bike.damagedByPlayer = true;
             }
         }
 
+        const strikerSpd = strikerVeh ? Math.hypot(strikerVeh.vx || 0, strikerVeh.vy || 0) : 0;
         let slideKick;
         if (tier === 2) {
+            // Gentle tip-over / short drop right next to the collision point (pushed clear of striker bumper!)
+            slideKick = Math.min(135, Math.max(42, impactSpeed * 0.48, strikerSpd * 0.62));
+        } else if (tier === 3) {
+            // Measured lowside slide (pushed ahead of faster 4-wheeler bumper so car plows cleanly without double-bumping!)
             slideKick = reason === "WALL"
-                ? Math.min(138, Math.max(68, impactSpeed * 0.44))
-                : Math.min(168, Math.max(82, impactSpeed * 0.72));
-        } else if (tier >= 4) {
-            slideKick = reason === "WALL"
-                ? Math.min(265, Math.max(145, impactSpeed * 0.58))
-                : Math.min(385, Math.max(215, impactSpeed * 1.12));
+                ? Math.min(155, Math.max(85, impactSpeed * 0.42))
+                : Math.min(285, Math.max(120, impactSpeed * 0.76, strikerSpd * 0.88));
         } else {
+            // Tier 4 violent high-speed slide
             slideKick = reason === "WALL"
-                ? Math.min(220, Math.max(95, impactSpeed * 0.52))
-                : Math.min(355, Math.max(145, impactSpeed * (strikerVeh && !strikerVeh.isMotorcycle ? 1.06 : 0.78)));
+                ? Math.min(245, Math.max(135, impactSpeed * 0.52))
+                : Math.min(365, Math.max(195, impactSpeed * 0.92, strikerSpd * 0.94));
         }
-        const bikeSlideAng = Math.atan2(ldy, ldx) + fallSide * (tier >= 4 ? 0.30 : (tier === 2 ? 0.16 : 0.24));
+        const bikeSlideAng = Math.atan2(ldy, ldx) + fallSide * (tier >= 4 ? 0.28 : (tier === 2 ? 0.10 : 0.20));
         bike.vx = Math.cos(bikeSlideAng) * slideKick;
         bike.vy = Math.sin(bikeSlideAng) * slideKick;
         bike.speed = slideKick;
@@ -7457,42 +7464,39 @@ class LeonidaGame {
         const cy = hitY !== undefined ? hitY : bike.y;
         const nearCam = playerWasOnBike || (strikerVeh && strikerVeh.driver === "PLAYER") || (p && Math.hypot(cx - p.x, cy - p.y) < 560);
 
-        // Tier-scaled burst of metal grinding sparks, fire, & detached fairing/headlight/exhaust shards at point of impact
         if (nearCam && !isMicro) {
-            const sparkCount = tier === 2 ? 6 : (tier >= 4 ? 22 : Math.min(16, 9 + Math.floor(impactSpeed / 32)));
-            const spread = tier >= 4 ? 22 : 14;
+            const sparkCount = tier === 2 ? 3 : (tier >= 4 ? 18 : 9);
+            const spread = tier >= 4 ? 20 : 12;
             for (let si = 0; si < sparkCount; si++) {
                 this.spawnParticle(
                     cx + (Math.random() - 0.5) * spread,
                     cy + (Math.random() - 0.5) * spread,
-                    (tier >= 4 && si % 5 === 0) ? "FIRE" : "SPARK"
+                    (tier >= 4 && (bike.burnTimer || 0) > 0 && si % 5 === 0) ? "FIRE" : "SPARK"
                 );
             }
             if (typeof bike.spawnDetachedCarPart === "function" && tier >= 3) {
-                bike.spawnDetachedCarPart(this, "TRIM", cx, cy, bikeSlideAng + 0.5, tier >= 4 ? 145 : 110, 5.0, 2.5, 0.34, 2);
-                bike.spawnDetachedCarPart(this, "GLASS", cx, cy, bikeSlideAng - 0.5, tier >= 4 ? 132 : 96, 3.6, 3.6, 0.26, 1);
+                bike.spawnDetachedCarPart(this, "TRIM", cx, cy, bikeSlideAng + 0.5, tier >= 4 ? 135 : 95, 4.8, 2.4, 0.30, 2);
                 if (tier >= 4) {
-                    bike.spawnDetachedCarPart(this, "MUFFLER", cx, cy, bikeSlideAng + Math.PI * 0.35, 138, 6.8, 2.4, 0.38, 2);
-                    bike.spawnDetachedCarPart(this, "BUMPER", cx, cy, bikeSlideAng - Math.PI * 0.32, 126, 5.5, 3.2, 0.36, 2);
+                    bike.spawnDetachedCarPart(this, "GLASS", cx, cy, bikeSlideAng - 0.5, 125, 3.6, 3.6, 0.26, 1);
+                    bike.spawnDetachedCarPart(this, "MUFFLER", cx, cy, bikeSlideAng + Math.PI * 0.35, 128, 6.5, 2.4, 0.35, 2);
                 }
             }
         }
 
-        // Camera impact trauma shake scaled cleanly by degree (Tier 2 subtle -> Tier 3 violent -> Tier 4 brutal)
         if (this.renderer && typeof this.renderer.triggerWorldShake === "function") {
             if (playerWasOnBike) {
-                const shMag = tier === 2 ? 3.5 : (tier >= 4 ? 13.4 : Math.min(11.0, 5.8 + impactSpeed * 0.017));
-                const shDur = tier === 2 ? 0.18 : (tier >= 4 ? 0.42 : 0.33);
+                const shMag = tier === 2 ? 2.6 : (tier >= 4 ? 11.2 : 5.8);
+                const shDur = tier === 2 ? 0.14 : (tier >= 4 ? 0.36 : 0.24);
                 this.renderer.triggerWorldShake(shMag, shDur);
             } else if (strikerVeh && strikerVeh.driver === "PLAYER") {
-                const shMag = tier === 2 ? 2.2 : (tier >= 4 ? 9.5 : Math.min(7.2, 3.2 + impactSpeed * 0.012));
-                const shDur = tier === 2 ? 0.14 : (tier >= 4 ? 0.30 : 0.22);
+                const shMag = tier === 2 ? 1.8 : (tier >= 4 ? 7.8 : 4.2);
+                const shDur = tier === 2 ? 0.12 : (tier >= 4 ? 0.26 : 0.18);
                 this.renderer.triggerWorldShake(shMag, shDur);
             }
         }
 
         if (nearCam && this.audio) {
-            const sfxInt = tier === 2 ? 0.68 : (tier >= 4 ? 1.65 : Math.min(1.45, Math.max(0.80, impactSpeed / 175)));
+            const sfxInt = tier === 2 ? 0.55 : (tier >= 4 ? 1.50 : 0.95);
             if (typeof this.audio.playMotorcycleWipeout === "function") {
                 this.audio.playMotorcycleWipeout(sfxInt, isMicro, tier);
             } else if (typeof this.audio.playCarCrash === "function") {
@@ -7500,7 +7504,7 @@ class LeonidaGame {
             }
         }
 
-        // 1. EJECT LOCAL PLAYER RIDER (Tier 2 Lowside Slide vs Tier 3 Highside Catapult vs Tier 4 Catastrophic Flight!)
+        // 1. EJECT LOCAL PLAYER RIDER (Tier 3 Measured Lowside Slide vs Tier 4 Full Highside Catapult!)
         if (playerWasOnBike) {
             const mySeat = p.seatIndex || 0;
             p.inVehicle = null;
@@ -7516,20 +7520,18 @@ class LeonidaGame {
             p.fromBike = true;
             bike.lastPlayerDriven = true;
 
-            const riderAng = Math.atan2(ldy, ldx) - fallSide * (tier >= 4 ? 0.20 : 0.15);
+            const riderAng = Math.atan2(ldy, ldx) - fallSide * (tier >= 4 ? 0.18 : 0.12);
             let riderLaunchSpd;
             if (tier === 2) {
+                riderLaunchSpd = Math.min(95, Math.max(55, impactSpeed * 0.45));
+            } else if (tier === 3) {
                 riderLaunchSpd = reason === "WALL"
-                    ? Math.min(148, Math.max(92, impactSpeed * 0.54))
-                    : Math.min(172, Math.max(108, impactSpeed * 0.82));
-            } else if (tier >= 4) {
-                riderLaunchSpd = reason === "WALL"
-                    ? Math.min(285, Math.max(185, impactSpeed * 0.72))
-                    : Math.min(415, Math.max(265, impactSpeed * 1.12));
+                    ? Math.min(165, Math.max(105, impactSpeed * 0.46))
+                    : Math.min(205, Math.max(125, impactSpeed * 0.62));
             } else {
                 riderLaunchSpd = reason === "WALL"
-                    ? Math.min(245, Math.max(135, impactSpeed * 0.64))
-                    : Math.min(365, Math.max(180, impactSpeed * 1.04));
+                    ? Math.min(265, Math.max(175, impactSpeed * 0.62))
+                    : Math.min(355, Math.max(225, impactSpeed * 0.84));
             }
 
             let startX = bike.x + Math.cos(riderAng) * 14;
@@ -7544,17 +7546,15 @@ class LeonidaGame {
             p.z = vz;
             p.angle = riderAng;
             p.ragdollTier = tier;
-            p.ragdollTimer = tier === 2
-                ? 0.44
-                : (tier >= 4 ? (0.94 + Math.min(0.18, (impactSpeed - 300) / 800)) : (0.58 + Math.min(0.32, impactSpeed / 560)));
+            p.ragdollTimer = tier === 2 ? 0.34 : (tier >= 4 ? 0.88 : 0.56);
             p.ragdollMaxTimer = p.ragdollTimer;
             p.ragdollVx = Math.cos(riderAng) * riderLaunchSpd;
             p.ragdollVy = Math.sin(riderAng) * riderLaunchSpd;
-            p.ragdollZ = tier === 2 ? 0.05 : (tier >= 4 ? 0.22 : 0.14);
-            p.ragdollVz = tier === 2 ? 0.44 : (tier >= 4 ? Math.min(1.92, 1.58 + impactSpeed * 0.0009) : Math.min(1.56, 0.86 + impactSpeed * 0.0020));
-            p.ragdollSpin = -fallSide * (tier === 2 ? 6.2 : (tier >= 4 ? 15.8 : (9.2 + Math.min(6.2, impactSpeed * 0.02))));
+            p.ragdollZ = tier === 2 ? 0.02 : (tier >= 4 ? 0.21 : 0.11);
+            p.ragdollVz = tier === 2 ? 0.22 : (tier >= 4 ? 1.62 : 0.82);
+            p.ragdollSpin = -fallSide * (tier === 2 ? 3.5 : (tier >= 4 ? 14.5 : 7.8));
             p.jumpZOffset = p.ragdollZ;
-            p.stunnedTimer = tier === 2 ? 0.36 : (tier >= 4 ? 0.86 : 0.62);
+            p.stunnedTimer = tier === 2 ? 0.22 : (tier >= 4 ? 0.72 : 0.42);
             p.hitByCarCooldown = p.ragdollTimer + 0.95;
 
             if (this.audio && typeof this.audio.playPedScream === "function") {
@@ -7563,19 +7563,17 @@ class LeonidaGame {
 
             let crashDmg;
             if (isMicro) {
-                crashDmg = tier >= 3 ? Math.min(24, Math.max(12, (impactSpeed - 95) * 0.085)) : Math.min(11, Math.max(5, (impactSpeed - 75) * 0.06));
+                crashDmg = tier >= 3 ? 14 : 6;
             } else if (tier === 2) {
-                crashDmg = Math.min(17, Math.max(8, (impactSpeed - 70) * 0.09));
-            } else if (tier >= 4) {
-                crashDmg = Math.min(66, Math.max(46, (impactSpeed - 120) * 0.19));
+                crashDmg = 9;
+            } else if (tier === 3) {
+                crashDmg = Math.min(26, Math.max(14, (impactSpeed - 180) * 0.095));
             } else {
-                crashDmg = Math.min(44, Math.max(19, (impactSpeed - 90) * 0.135));
+                crashDmg = Math.min(52, Math.max(32, (impactSpeed - 220) * 0.135));
             }
-            const tierBanner = tier === 2
-                ? { txt: "💥 LOWSIDE SPILL!", col: "#38bdf8" }
-                : (tier >= 4
-                    ? { txt: "☠️ CATASTROPHIC WIPEOUT!", col: "#ef4444" }
-                    : { txt: "🚨 HIGHSIDE EJECTION!", col: "#ff2a85" });
+            const tierBanner = tier <= 3
+                ? { txt: "💥 LOWSIDE SLIDE!", col: "#fb923c" }
+                : { txt: "🚨 HIGHSIDE EJECTION!", col: "#ff2a85" };
             this.addFloatingText(p.x, p.y - 30, tierBanner.txt, tierBanner.col);
             this.damagePlayer(crashDmg);
 
@@ -7611,7 +7609,7 @@ class LeonidaGame {
             return true;
         }
 
-        // 2. EJECT AI MOTORCYCLE / BICYCLE / SCOOTER RIDER (Tier 2 Survives Stunned vs Tier 3/4 Lethal Ballistic Flight!)
+        // 2. EJECT AI MOTORCYCLE / BICYCLE / SCOOTER RIDER (Tier 2 Tip-Over Drop vs Tier 3 Lowside vs Tier 4 Catapult!)
         if (prevDriver && prevDriver !== "PLAYER" && prevDriver !== "REMOTE") {
             let idHash = 0;
             const idStr = String(bike.id || "0");
@@ -7623,12 +7621,12 @@ class LeonidaGame {
             const bikerType = isCopRider ? "police" : ((isMicro ? pedalPool : motoPool)[idHash % 6]);
             const isHostileBiker = !isCopRider && !isMicro && (Boolean(bike.aiAggressive) || bikerType === "gang");
 
-            const riderAng = Math.atan2(ldy, ldx) - fallSide * (tier >= 4 ? 0.22 : 0.16);
+            const riderAng = Math.atan2(ldy, ldx) - fallSide * (tier >= 4 ? 0.20 : 0.12);
             const riderLaunchSpd = tier === 2
-                ? Math.min(168, Math.max(105, impactSpeed * 0.88))
+                ? Math.min(78, Math.max(44, impactSpeed * 0.48))
                 : (tier >= 4
-                    ? Math.min(425, Math.max(275, impactSpeed * 1.18))
-                    : Math.min(365, Math.max(175, impactSpeed * 1.10)));
+                    ? Math.min(365, Math.max(235, impactSpeed * 0.92))
+                    : Math.min(225, Math.max(125, impactSpeed * 0.78)));
             let spawnX = bike.x + Math.cos(riderAng) * 12;
             let spawnY = bike.y + Math.sin(riderAng) * 12;
             if (this.map && typeof this.map.resolveCircleBuildingCollision === "function") {
@@ -7638,7 +7636,8 @@ class LeonidaGame {
             }
 
             const byPlayerCar = Boolean(strikerVeh && strikerVeh.driver === "PLAYER");
-            const isLethalHit = !isMicro && tier >= 3;
+            // AI biker only dies on genuinely fast hits (>= 195 px/s normal or crushed by heavy truck/tank); moderate hits knock them down alive!
+            const isLethalHit = !isMicro && (tier >= 4 || impactSpeed >= 195 || (isHeavyStriker && impactSpeed >= 175));
 
             const ejectedPed = new Pedestrian({
                 x: spawnX,
@@ -7657,21 +7656,17 @@ class LeonidaGame {
                 panicTimer: (isCopRider || isHostileBiker) ? 0 : 7.5,
                 threatX: strikerVeh ? strikerVeh.x : bike.x,
                 threatY: strikerVeh ? strikerVeh.y : bike.y,
-                stunnedTimer: tier === 2 ? 1.55 : 1.95
+                stunnedTimer: tier === 2 ? 1.15 : 1.65
             });
             ejectedPed.fromBike = true;
             ejectedPed.ragdollTier = tier;
-            ejectedPed.ragdollTimer = tier === 2
-                ? 0.42
-                : (tier >= 4 ? 0.88 : (0.52 + Math.min(0.28, impactSpeed / 720)));
+            ejectedPed.ragdollTimer = tier === 2 ? 0.34 : (tier >= 4 ? 0.82 : 0.56);
             ejectedPed.ragdollMaxTimer = ejectedPed.ragdollTimer;
             ejectedPed.ragdollVx = Math.cos(riderAng) * riderLaunchSpd;
             ejectedPed.ragdollVy = Math.sin(riderAng) * riderLaunchSpd;
-            ejectedPed.ragdollZ = tier === 2 ? 0.05 : (tier >= 4 ? 0.21 : 0.12);
-            ejectedPed.ragdollVz = tier === 2
-                ? 0.42
-                : (tier >= 4 ? Math.min(1.94, 1.58 + impactSpeed * 0.0010) : Math.min(1.62, 0.82 + impactSpeed * 0.0022));
-            ejectedPed.ragdollSpin = -fallSide * (tier === 2 ? 6.0 : (tier >= 4 ? 16.5 : (9.5 + Math.min(7.0, impactSpeed * 0.025))));
+            ejectedPed.ragdollZ = tier === 2 ? 0.02 : (tier >= 4 ? 0.20 : 0.12);
+            ejectedPed.ragdollVz = tier === 2 ? 0.24 : (tier >= 4 ? 1.62 : 0.92);
+            ejectedPed.ragdollSpin = -fallSide * (tier === 2 ? 3.2 : (tier >= 4 ? 15.0 : 8.5));
             ejectedPed.ragdollLethal = isLethalHit;
             ejectedPed.ragdollFromPlayer = byPlayerCar;
             this.peds.push(ejectedPed);
@@ -7687,8 +7682,8 @@ class LeonidaGame {
                 }
                 const aiMsg = tier === 2
                     ? "💥 BIKER KNOCKED DOWN!"
-                    : (tier >= 4 ? "☠️ BIKER OBLITERATED!" : "💀 BIKER CATAPULTED!");
-                const aiCol = tier === 2 ? "#38bdf8" : (tier >= 4 ? "#ef4444" : "#fb923c");
+                    : (tier >= 4 ? "☠️ BIKER CATAPULTED!" : (isLethalHit ? "💀 BIKER WIPED OUT!" : "💥 BIKER SPUN OUT!"));
+                const aiCol = tier === 2 ? "#38bdf8" : (isLethalHit ? "#ef4444" : "#fb923c");
                 this.addFloatingText(spawnX, spawnY - 26, aiMsg, aiCol);
             }
         }
@@ -15554,7 +15549,9 @@ class LeonidaGame {
                             const otherIsHeavyFourWheeler = !other.isMotorcycle;
                             const isPlayerRider = bike.driver === "PLAYER" || (this.player && this.player.inVehicle === bike);
                             const isAiRider = Boolean(bike.driver && !isPlayerRider && bike.driver !== "REMOTE");
-                            const effHit = Math.max(inwardImpact, preRelSpeed * 0.78);
+                            // CRITICAL FIX: Use true normal collision impulse (`inwardImpact`), NOT raw tangential passing speed `preRelSpeed`,
+                            // so fast lane-splitting scrapes don't pretend to be head-on crashes!
+                            const effHit = bestOverlap > 7.5 ? Math.max(inwardImpact, preRelSpeed * 0.82) : inwardImpact;
 
                             // Launch direction: combine collision normal (from other -> bike) with striker's momentum or bike's forward inertia!
                             const outNx = bestNx * normSign;
@@ -15566,11 +15563,9 @@ class LeonidaGame {
 
                             let launchX, launchY;
                             if (otherPreSpd > bikePreSpd * 0.85 && otherPreSpd > 40) {
-                                // Rammed by a moving car/truck: launch along the car's velocity + outward collision normal!
                                 launchX = (otherPreVx / otherPreSpd) * 0.68 + outNx * 0.32;
                                 launchY = (otherPreVy / otherPreSpd) * 0.68 + outNy * 0.32;
                             } else if (bikePreSpd > 40) {
-                                // Speeding bike slammed into a slower/stopped car: rider catapults forward over the handlebars & hood!
                                 const bPreVx = bike === a ? preAvx : preBvx;
                                 const bPreVy = bike === a ? preAvy : preBvy;
                                 launchX = (bPreVx / bikePreSpd) * 0.78 + outNx * 0.22;
@@ -15585,35 +15580,60 @@ class LeonidaGame {
                             const hitMidY = (a.y + b.y) * 0.5;
 
                             if (isAiRider) {
-                                const aiLowsideThresh = otherIsHeavyFourWheeler ? 66 : 88;
-                                if (inwardImpact >= aiLowsideThresh || (otherIsHeavyFourWheeler && inwardImpact >= 46 && preRelSpeed >= 108)) {
+                                const aiTipOverThresh = otherIsHeavyFourWheeler ? 95 : 135;
+                                if (effHit >= aiTipOverThresh) {
                                     return this.triggerMotorcycleWipeout(bike, other, effHit, hitMidX, hitMidY, launchX, launchY, "VEH_CRASH");
                                 }
-                                bike.wobbleTimer = 0.44;
-                                bike.lastImpactTier = 1;
-                            } else if (isPlayerRider) {
-                                // Tier 2+ Lowside/Highside/Terminal threshold vs Tier 1 Handlebar Tank-Slapper Wobble
-                                const playerLowsideThresh = otherIsHeavyFourWheeler ? 96 : 124;
-                                if (inwardImpact >= playerLowsideThresh || (otherIsHeavyFourWheeler && inwardImpact >= 74 && preRelSpeed >= 158)) {
-                                    return this.triggerMotorcycleWipeout(bike, other, effHit, hitMidX, hitMidY, launchX, launchY, "VEH_CRASH");
-                                }
-                                // Tier 1: Glancing lane-split rub -> tank-slapper handlebar wobble + sparks + chirp without unfair ejection!
                                 bike.wobbleTimer = 0.48;
                                 bike.lastImpactTier = 1;
-                                if (inwardImpact > 54 && !isMicroBikeHit) {
+                            } else if (isPlayerRider) {
+                                const playerEjectThresh = isMicroBikeHit ? 215 : (otherIsHeavyFourWheeler ? 265 : 295);
+                                const playerHardShoveThresh = isMicroBikeHit ? 125 : 155;
+                                if (effHit >= playerEjectThresh) {
+                                    return this.triggerMotorcycleWipeout(bike, other, effHit, hitMidX, hitMidY, launchX, launchY, "VEH_CRASH");
+                                }
+                                if (effHit >= playerHardShoveThresh) {
+                                    // Tier 2 on Player Motorcycle: Hard Impact & Fishtail Shove — heavy jolt & tire skid, rider STAYS ON SADDLE!
+                                    bike.wobbleTimer = 0.88;
+                                    bike.lastImpactTier = 2;
+                                    bike.drifting = true;
+                                    bike.vx *= 0.62;
+                                    bike.vy *= 0.62;
+                                    bike.speed = Math.hypot(bike.vx, bike.vy);
+                                    const sideSign = ((-Math.sin(bike.angle) * outNx + Math.cos(bike.angle) * outNy) >= 0) ? 1 : -1;
+                                    bike.angle = this.normalizeAngleSafe((bike.angle || 0) + sideSign * 0.34);
+                                    if (!isMicroBikeHit) {
+                                        for (let si = 0; si < 4; si++) {
+                                            this.spawnParticle(hitMidX + (Math.random() - 0.5) * 10, hitMidY + (Math.random() - 0.5) * 10, "SPARK");
+                                        }
+                                    }
+                                    if (this.renderer && typeof this.renderer.triggerWorldShake === "function") {
+                                        this.renderer.triggerWorldShake(3.2, 0.16);
+                                    }
+                                    if (this.audio && typeof this.audio.playMotorcycleWipeout === "function") {
+                                        this.audio.playMotorcycleWipeout(0.72, isMicroBikeHit, 2);
+                                    }
+                                    if (this.player && !this.player.dead) {
+                                        this.damagePlayer(4);
+                                    }
+                                    const nowShoveMs = typeof performance !== "undefined" ? performance.now() : 0;
+                                    if (nowShoveMs - (bike._lastWobbleTxtMs || 0) > 1600) {
+                                        bike._lastWobbleTxtMs = nowShoveMs;
+                                        this.addFloatingText(bike.x, bike.y - 24, "💥 HARD JOLT — HELD ON!", "#38bdf8");
+                                    }
+                                    return false;
+                                }
+                                // Tier 1 (< 155 normal): Light lane-split brush -> subtle handlebar shimmy, 0 damage, 0 ejection!
+                                bike.wobbleTimer = 0.42;
+                                bike.lastImpactTier = 1;
+                                if (effHit > 68 && !isMicroBikeHit) {
                                     this.spawnParticle(hitMidX, hitMidY, "SPARK");
-                                    this.spawnParticle(hitMidX + (Math.random() - 0.5) * 8, hitMidY + (Math.random() - 0.5) * 8, "SPARK");
                                 }
                                 if (this.audio && typeof this.audio.playMotorcycleWipeout === "function") {
-                                    this.audio.playMotorcycleWipeout(Math.min(0.65, inwardImpact / 120), isMicroBikeHit, 1);
+                                    this.audio.playMotorcycleWipeout(Math.min(0.50, effHit / 150), isMicroBikeHit, 1);
                                 }
-                                const nowWobMs = typeof performance !== "undefined" ? performance.now() : 0;
-                                if (nowWobMs - (bike._lastWobbleTxtMs || 0) > 1400) {
-                                    bike._lastWobbleTxtMs = nowWobMs;
-                                    this.addFloatingText(bike.x, bike.y - 24, "⚠️ TANK SLAPPER!", "#facc15");
-                                }
-                            } else if (!bike.driver && !bike.laidDown && inwardImpact >= 58) {
-                                // Knock over an unmanned upright parked motorcycle (Tier 2 Lowside Knockover)
+                            } else if (!bike.driver && !bike.laidDown && effHit >= 75) {
+                                // Knock over an unmanned upright parked motorcycle (gentle Tier 2 tip-over)
                                 return this.triggerMotorcycleWipeout(bike, other, effHit, hitMidX, hitMidY, launchX, launchY, "PARKED_KNOCKOVER", 2);
                             }
                             return false;

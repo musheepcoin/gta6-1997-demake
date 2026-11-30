@@ -3781,8 +3781,11 @@ function runSimulations() {
             `Pressing [F] next to a laid-down motorcycle picks it back upright and mounts cleanly (inVehicle=${g59.player.inVehicle === playerBike}, laidDown=${playerBike.laidDown})`
         );
 
-        // 3. Player riding SUPERBIKE: oblique wall brush triggers handlebar wobble without ejection,
-        //    whereas full-throttle head-on slam into a verified solid z=2 3D Building Wall violently ejects rider with ZERO wall clipping!
+        // 3. Player riding SUPERBIKE:
+        //    - Tier 1 (oblique scrape): light shimmy without ejection
+        //    - Tier 2 (205 px/s moderate hit): Hard Fishtail Shove — rider fights the bars and STAYS ON THE BIKE!
+        //    - Tier 3 (315 px/s fast wall crash): Lowside Slide — ejects moderately WITHOUT setting healthy bike on fire!
+        //    - Tier 4 (455 px/s full-throttle wall slam): Highside Catapult + 0 solid-building wall clipping!
         let wallBx = -1, wallBy = 250;
         for (let r = 210; r <= 290 && wallBx < 0; r++) {
             for (let c = 440; c >= 390; c--) {
@@ -3818,29 +3821,59 @@ function runSimulations() {
             g59.input.left = false; g59.input.right = false; g59.input.up = true;
             step59(0.14);
             assert(
-                g59.player.inVehicle === wallSuper && (wallSuper.wobbleTimer || 0) > 0,
-                `Oblique low-angle motorcycle wall scrape triggers handlebar tank-slapper wobble (${(wallSuper.wobbleTimer || 0).toFixed(2)}s) without unfair ejection`
+                g59.player.inVehicle === wallSuper && wallSuper.lastImpactTier === 1 && (wallSuper.wobbleTimer || 0) > 0,
+                `Tier 1 Oblique scrape triggers light handlebar shimmy (${(wallSuper.wobbleTimer || 0).toFixed(2)}s) with 0 ejection`
             );
 
-            // Immediately slam head-on (even while crashCooldown from the oblique scrape is still active!)
+            // Tier 2 Moderate Wall Hit (205 px/s): Hard Shove & Fishtail — rider STAYS ON THE BIKE!
+            wallSuper.x = (wallBx + 1.45) * 64;
+            wallSuper.y = (wallBy + 0.5) * 64;
+            wallSuper.angle = Math.PI;
+            wallSuper.vx = -205; wallSuper.vy = 0; wallSuper.speed = 205;
+            wallSuper.crashCooldown = 0;
+            step59(0.16);
+            assert(
+                g59.player.inVehicle === wallSuper && wallSuper.lastImpactTier === 2 && (wallSuper.wobbleTimer || 0) > 0.5,
+                `Tier 2 Moderate wall hit (205 px/s) triggers Hard Fishtail Shove while rider stays mounted (inVehicle=${g59.player.inVehicle === wallSuper}, tier=${wallSuper.lastImpactTier})`
+            );
+
+            // Tier 3 Fast Wall Hit (315 px/s): Lowside Slide — ejects rider cleanly WITHOUT setting healthy bike on fire!
             wallSuper.x = (wallBx + 1.55) * 64;
             wallSuper.y = (wallBy + 0.5) * 64;
             wallSuper.angle = Math.PI;
-            wallSuper.vx = -365;
-            wallSuper.vy = 0;
-            wallSuper.speed = 365;
-            step59(0.20);
+            wallSuper.hp = 165;
+            wallSuper.vx = -315; wallSuper.vy = 0; wallSuper.speed = 315;
+            wallSuper._wipeoutCooldown = 0;
+            step59(0.18);
+            assert(
+                g59.player.inVehicle === null && wallSuper.laidDown === true && wallSuper.lastImpactTier === 3 && (wallSuper.burnTimer || 0) === 0,
+                `Tier 3 Fast wall crash (315 px/s) triggers Lowside Slide WITHOUT exploding healthy bike (tier=${wallSuper.lastImpactTier}, burn=${wallSuper.burnTimer || 0})`
+            );
+
+            // Tier 4 Full-Throttle Wall Slam (455 px/s): Highside Catapult with 0 solid-building wall clipping!
+            step59(1.1);
+            wallSuper.driver = "PLAYER";
+            wallSuper.laidDown = false;
+            wallSuper._wipeoutCooldown = 0;
+            wallSuper.x = (wallBx + 1.60) * 64;
+            wallSuper.y = (wallBy + 0.5) * 64;
+            wallSuper.angle = Math.PI;
+            wallSuper.vx = -455; wallSuper.vy = 0; wallSuper.speed = 455;
+            g59.player.inVehicle = wallSuper;
+            g59.player.seatIndex = 0;
+            g59.player.hp = 100; g59.player.armor = 50;
+            step59(0.18);
             g59.input.up = false;
             const ejectedWall = g59.player.inVehicle === null && wallSuper.laidDown === true;
             step59(0.65);
             const insideBldg = g59.map.resolveCircleBuildingCollision(g59.player.x, g59.player.y, 10, g59.player.z || 2.0, true, false).hit;
             assert(
-                ejectedWall && !insideBldg && wallSuper.lastImpactTier === 4 && (wallSuper.burnTimer || 0) > 0,
-                `Tier 4 Catastrophic SUPERBIKE wall slam ejects rider, ruptures fuel tank (${(wallSuper.burnTimer || 0).toFixed(2)}s), & clips 0 walls (ejected=${ejectedWall}, tier=${wallSuper.lastImpactTier}, insideBldg=${insideBldg})`
+                ejectedWall && !insideBldg && wallSuper.lastImpactTier === 4,
+                `Tier 4 Full-throttle 455 px/s SUPERBIKE wall slam triggers Highside Catapult & clips 0 walls (ejected=${ejectedWall}, tier=${wallSuper.lastImpactTier}, insideBldg=${insideBldg})`
             );
         }
 
-        // 4. Verify Tier 2 (Lowside Spill) vs Tier 4 (Heavy Truck Catastrophic Ram) progressive scaling!
+        // 4. Verify AI Bike Tier 2 (Gentle Tip-Over Drop, survives!) vs Tier 4 (Heavy Truck Full-Speed Ram)
         g59.vehicles.length = 0;
         g59.peds.length = 0;
         const lowCar = sb59.makeVeh("moto_test_low_car", "REGAL_SEDAN", roadX, roadY, -Math.PI * 0.5);
@@ -3850,32 +3883,32 @@ function runSimulations() {
         g59.player.seatIndex = 0;
         const lowAiBike = sb59.makeVeh("moto_test_low_bike", "HARLEY_BIKE", roadX, roadY - 38, -Math.PI * 0.5);
         lowAiBike.driver = "AI_TRAFFIC";
-        lowAiBike.vy = -65; lowAiBike.vx = 0; lowAiBike.speed = 65; // closing = 110 px/s -> Tier 2 Lowside!
+        lowAiBike.vy = -65; lowAiBike.vx = 0; lowAiBike.speed = 65; // closing = 110 px/s -> Tier 2 Gentle Tip-Over!
         g59.vehicles.push(lowCar, lowAiBike);
         step59(0.08);
         const lowBiker = g59.peds.find((pd) => pd.fromBike);
-        step59(0.65);
+        step59(0.55);
         assert(
-            lowAiBike.laidDown === true && lowAiBike.lastImpactTier === 2 && Boolean(lowBiker && !lowBiker.dead && (lowBiker.stunnedTimer || 0) > 0),
-            `Tier 2 Lowside Spill (~110 px/s closing) knocks bike down gently (tier=${lowAiBike.lastImpactTier}) while AI biker survives stunned (dead=${Boolean(lowBiker && lowBiker.dead)}, stunned=${lowBiker ? (lowBiker.stunnedTimer || 0).toFixed(2) : "0"}s)`
+            lowAiBike.laidDown === true && lowAiBike.lastImpactTier === 2 && Boolean(lowBiker && !lowBiker.dead),
+            `Tier 2 AI Bike Tip-Over (~110 px/s closing) drops bike gently in place (tier=${lowAiBike.lastImpactTier}) & biker survives (dead=${Boolean(lowBiker && lowBiker.dead)})`
         );
 
         g59.vehicles.length = 0;
         g59.peds.length = 0;
         const heavyTruck = sb59.makeVeh("moto_test_heavy_rig", "FLATBED_TRUCK", roadX, roadY, -Math.PI * 0.5);
         heavyTruck.driver = "PLAYER";
-        heavyTruck.vy = -295; heavyTruck.vx = 0; heavyTruck.speed = 295;
+        heavyTruck.vy = -315; heavyTruck.vx = 0; heavyTruck.speed = 315;
         g59.player.inVehicle = heavyTruck;
         g59.player.seatIndex = 0;
         const termBike = sb59.makeVeh("moto_test_term_bike", "SUPERBIKE", roadX, roadY - 52, -Math.PI * 0.5);
         termBike.driver = "AI_TRAFFIC";
-        termBike.vy = -30; termBike.vx = 0; termBike.speed = 30; // heavy truck + 265 closing -> Tier 4 Catastrophic!
+        termBike.vy = -30; termBike.vx = 0; termBike.speed = 30; // heavy truck + 285 closing -> Tier 4!
         g59.vehicles.push(heavyTruck, termBike);
         step59(0.08);
         const termBiker = g59.peds.find((pd) => pd.fromBike);
         assert(
             termBike.laidDown === true && termBike.lastImpactTier === 4 && termBike.heavyDented === true && (termBike.burnTimer || 0) > 0 && Boolean(termBiker && termBiker.ragdollTier === 4),
-            `Tier 4 Heavy-Truck Catastrophic Ram (265 px/s closing) bends frame, ignites ruptured tank (burn=${(termBike.burnTimer || 0).toFixed(2)}s), & launches Tier-4 ballistic ragdoll`
+            `Tier 4 Heavy-Truck Full-Speed Ram (285 px/s closing) bends frame, ruptures tank under heavy rig, & launches Tier-4 ragdoll`
         );
         console.log("");
     }

@@ -6181,43 +6181,62 @@ class Vehicle {
                     typeof game.triggerMotorcycleWipeout === "function"
                 );
                 const isMicroWall = (this.specKey === "BMX_BIKE" || this.specKey === "E_SCOOTER");
-                const wallLowsideMin = isMicroWall ? 128 : 138;
-                const effWallImpact = impact * (0.30 + 0.70 * headOnRatio);
-                // 4-Degree Motorcycle Wall Impact:
-                // - Tier 1 (Oblique Scrape / Low Speed < 138 or headOnRatio < 0.45): Tank-slapper handlebar wobble without ejection
-                // - Tier 2 (Moderate Wall Hit, effWallImpact 115..194): Lowside Spill (short asphalt slide, light trauma)
-                // - Tier 3 (Fast Wall Slam, effWallImpact 195..354): Highside Catapult over handlebars
-                // - Tier 4 (Full-Throttle Wall Obliteration, effWallImpact >= 355): Terminal Wreck + ruptured fuel tank fire
-                const shouldWallEject = isMotoPlayerWall && impact >= wallLowsideMin && headOnRatio >= 0.45 && effWallImpact >= (isMicroWall ? 110 : 118);
+                // True normal impact component into the wall (`impact * headOnRatio`), calibrated to real 0..515 px/s bike speeds:
+                // - Tier 1 (< 155 normal or shallow graze < 0.50): light scrape & brief handlebar shimmy, stays mounted
+                // - Tier 2 (155..264 normal): Hard Bump & Fishtail Shove — heavy jolt, tire skid & handlebar fight, STAYS ON BIKE!
+                // - Tier 3 (265..394 normal): Lowside Slide — falls & slides moderately across asphalt without exploding
+                // - Tier 4 (>= 395 normal, full-throttle 90° wall slam): Highside Catapult over handlebars!
+                const normalWallImpact = impact * headOnRatio;
+                const wallEjectThresh = isMicroWall ? 215 : 265;
+                const shouldWallEject = isMotoPlayerWall && headOnRatio >= 0.55 && normalWallImpact >= wallEjectThresh;
+                const shouldWallHardShove = isMotoPlayerWall && !shouldWallEject && headOnRatio >= 0.42 && normalWallImpact >= (isMicroWall ? 125 : 155);
 
-                if (shouldWallEject || (impact > 86 && (this.crashCooldown || 0) <= 0)) {
+                if (shouldWallEject || shouldWallHardShove || (impact > 86 && (this.crashCooldown || 0) <= 0)) {
                     this.crashCooldown = 0.45;
                     const dmgScale = (0.35 + 0.65 * headOnRatio) * stuntShield;
-                    this.receiveImpactDamage(Math.max(4.6, (impact - 80) * (this.driver === "PLAYER" ? 0.095 : 0.068) * dmgScale), hitX, hitY, false, game);
+                    this.receiveImpactDamage(Math.max(4.0, (impact - 85) * (this.driver === "PLAYER" ? 0.072 : 0.058) * dmgScale), hitX, hitY, false, game);
 
-                    // Realistic 4-Degree Motorcycle-vs-Solid-Wall Physics (Tier 1 Wobble vs. Tier 2 Lowside / Tier 3 Highside / Tier 4 Terminal Wreck)!
                     if (shouldWallEject) {
                         const wallNx = pushLen > 0.01 ? (pushDx / pushLen) : -Math.cos(this.angle);
                         const wallNy = pushLen > 0.01 ? (pushDy / pushLen) : -Math.sin(this.angle);
-                        // Rebound + tangential glance along the wall face so the thrown rider skids down the sidewalk/road instead of into solid masonry!
                         const tanSign = ((-wallNy * Math.cos(this.angle) + wallNx * Math.sin(this.angle)) >= 0) ? 1 : -1;
                         const ejectDirX = wallNx * 0.58 - wallNy * tanSign * 0.81;
                         const ejectDirY = wallNy * 0.58 + wallNx * tanSign * 0.81;
-                        game.triggerMotorcycleWipeout(this, null, effWallImpact, hitX, hitY, ejectDirX, ejectDirY, "WALL");
+                        game.triggerMotorcycleWipeout(this, null, normalWallImpact, hitX, hitY, ejectDirX, ejectDirY, "WALL");
+                    } else if (shouldWallHardShove) {
+                        // Tier 2 on Player Motorcycle: Hard Wall Jolt & Fishtail Skid — rider fights the bars and STAYS MOUNTED!
+                        this.wobbleTimer = 0.86;
+                        this.lastImpactTier = 2;
+                        this.drifting = true;
+                        const kickSide = (Math.sin(this.angle) * pushDx - Math.cos(this.angle) * pushDy) >= 0 ? 1 : -1;
+                        this.angle = this.normalizeAngle(this.angle + kickSide * 0.36);
+                        if (!isMicroWall) {
+                            for (let si = 0; si < 4; si++) {
+                                game.spawnParticle(hitX + (Math.random() - 0.5) * 10, hitY + (Math.random() - 0.5) * 10, "SPARK");
+                            }
+                        }
+                        if (game.renderer && typeof game.renderer.triggerWorldShake === "function") {
+                            game.renderer.triggerWorldShake(3.2, 0.16);
+                        }
+                        if (game.audio && typeof game.audio.playMotorcycleWipeout === "function") {
+                            game.audio.playMotorcycleWipeout(0.72, isMicroWall, 2);
+                        }
+                        if (game.player && !game.player.dead && typeof game.damagePlayer === "function") {
+                            game.damagePlayer(4);
+                        }
+                        const nowShoveMs = typeof performance !== "undefined" ? performance.now() : 0;
+                        if (typeof game.addFloatingText === "function" && nowShoveMs - (this._lastWobbleTxtMs || 0) > 1600) {
+                            this._lastWobbleTxtMs = nowShoveMs;
+                            game.addFloatingText(this.x, this.y - 24, "💥 HARD JOLT — HELD ON!", "#38bdf8");
+                        }
                     } else if (isMotoPlayerWall) {
-                        this.wobbleTimer = 0.46;
+                        this.wobbleTimer = 0.44;
                         this.lastImpactTier = 1;
                         if (!isMicroWall) {
                             game.spawnParticle(hitX, hitY, "SPARK");
-                            game.spawnParticle(hitX + (Math.random() - 0.5) * 8, hitY + (Math.random() - 0.5) * 8, "SPARK");
                         }
                         if (game.audio && typeof game.audio.playMotorcycleWipeout === "function") {
-                            game.audio.playMotorcycleWipeout(Math.min(0.65, (impact - 70) / 160), isMicroWall, 1);
-                        }
-                        const nowWobMs = typeof performance !== "undefined" ? performance.now() : 0;
-                        if (typeof game.addFloatingText === "function" && nowWobMs - (this._lastWobbleTxtMs || 0) > 1400) {
-                            this._lastWobbleTxtMs = nowWobMs;
-                            game.addFloatingText(this.x, this.y - 24, "⚠️ TANK SLAPPER!", "#facc15");
+                            game.audio.playMotorcycleWipeout(Math.min(0.55, (impact - 70) / 180), isMicroWall, 1);
                         }
                     } else if (this.driver === "PLAYER") {
                         if (this.specKey !== "BMX_BIKE") {
