@@ -1637,29 +1637,43 @@ class ViceWorldDirector {
         const activeBottlenecks = [];
         for (let i = 0; i < clusters.length; i++) {
             const c = clusters[i];
-            // Only promote to an actionable bottleneck if there's a physical obstruction (wreck/abandoned car) OR >= 2 stalled vehicles
-            if (!c.obstacleVeh && c.stalledVehicles.length < 2 && c.severity < 24) continue;
+            // Only promote to an actionable bottleneck if there's a physical obstruction (wreck/abandoned car)
+            // OR a genuine sustained multi-car gridlock (>= 2 cars stalled >= 2.8s), never a brief 1s turn yield!
+            const maxStallSec = c.stalledVehicles.reduce((mx, sv) => Math.max(mx, sv.gridlockTimer || 0, sv.blockedTimer || 0), 0);
+            if (!c.obstacleVeh && (c.stalledVehicles.length < 2 || maxStallSec < 2.8 || c.severity < 28)) continue;
             const tileCenterX = (c.bx + 0.5) * tileSize;
             const tileCenterY = (c.by + 0.5) * tileSize;
             const obsX = c.obstacleVeh ? c.obstacleVeh.x : c.x;
             const obsY = c.obstacleVeh ? c.obstacleVeh.y : c.y;
             c.clearSide = this.computeOptimalBypassSideAt(tileCenterX, tileCenterY, c.flowAng, obsX, obsY, c.z);
 
-            // Real-World FDOT Road Ranger Safety Cone Taper:
-            // Place 3 physical 3D orange-and-white reflective traffic cones upstream of the obstruction
-            // in a diagonal taper to channel approaching drivers smoothly into the open bypass lane!
+            // Real-World FDOT Road Ranger Safety Cone Taper (clamped outside buildings & water!):
             const fCos = Math.cos(c.flowAng || 0);
             const fSin = Math.sin(c.flowAng || 0);
             const pCos = -fSin;
             const pSin = fCos;
+            const clampRoadPt = (rx, ry) => {
+                let cxPt = rx, cyPt = ry;
+                if (g.map && typeof g.map.resolveCircleBuildingCollision === "function") {
+                    const col = g.map.resolveCircleBuildingCollision(cxPt, cyPt, 8, c.z, false);
+                    cxPt = col.x;
+                    cyPt = col.y;
+                }
+                if (g.map && typeof g.map.isWaterAtPixel === "function" && g.map.isWaterAtPixel(cxPt, cyPt)) {
+                    cxPt = obsX;
+                    cyPt = obsY;
+                }
+                return { x: cxPt, y: cyPt, z: c.z };
+            };
             c.taperCones = [
-                { x: obsX - fCos * 86 - pCos * c.clearSide * 12, y: obsY - fSin * 86 - pSin * c.clearSide * 12, z: c.z },
-                { x: obsX - fCos * 58 - pCos * c.clearSide * 3,  y: obsY - fSin * 58 - pSin * c.clearSide * 3,  z: c.z },
-                { x: obsX - fCos * 32 + pCos * c.clearSide * 7,  y: obsY - fSin * 32 + pSin * c.clearSide * 7,  z: c.z }
+                clampRoadPt(obsX - fCos * 86 - pCos * c.clearSide * 12, obsY - fSin * 86 - pSin * c.clearSide * 12),
+                clampRoadPt(obsX - fCos * 58 - pCos * c.clearSide * 3,  obsY - fSin * 58 - pSin * c.clearSide * 3),
+                clampRoadPt(obsX - fCos * 32 + pCos * c.clearSide * 7,  obsY - fSin * 32 + pSin * c.clearSide * 7)
             ];
-            // Safe Flagger Stand Position: behind the cone taper on the obstructed lane side, never blocking the open bypass lane!
-            c.flaggerX = obsX - fCos * 42 - pCos * c.clearSide * 18;
-            c.flaggerY = obsY - fSin * 42 - pSin * c.clearSide * 18;
+            const flagPt = clampRoadPt(obsX - fCos * 42 - pCos * c.clearSide * 18, obsY - fSin * 42 - pSin * c.clearSide * 18);
+            c.flaggerX = flagPt.x;
+            c.flaggerY = flagPt.y;
+            c.wardenArrived = false;
             activeBottlenecks.push(c);
         }
 
@@ -1715,44 +1729,37 @@ class ViceWorldDirector {
         const g = this.game;
         if (!g || !bn || !Array.isArray(g.peds)) return null;
 
-        // 1. Check if an active Traffic Warden or nearby calm on-foot VCPD officer is already within 560px
-        let assignedWarden = null;
-        let bestDist = 560;
+        // 1. Check if an existing dedicated Traffic Warden is already within 620px (NEVER hijack regular VCPD patrol/pursuit cops!)
+        let activeWardenCount = 0;
+        const towClaimedObs = Boolean(
+            bn.obstacleVeh &&
+            Array.isArray(g.vehicles) &&
+            g.vehicles.some((tv) => tv && !tv.destroyed && tv.driver === "AI_TOW" && (
+                tv.towingVehicle === bn.obstacleVeh ||
+                (tv.towTarget === bn.obstacleVeh && Math.hypot(tv.x - bn.obstacleVeh.x, tv.y - bn.obstacleVeh.y) < 165)
+            ))
+        );
         for (let i = 0; i < g.peds.length; i++) {
             const ped = g.peds[i];
-            if (!ped || ped.dead) continue;
-            if (ped.isTrafficWarden) {
-                const d = Math.hypot(ped.x - bn.x, ped.y - bn.y);
-                if (d < 620) {
-                    ped.wardenBottleneck = bn;
-                    if (bn.obstacleVeh && !bn.obstacleVeh.destroyed && bn.obstacleVeh.driver === null && !bn.obstacleVeh.towedByTruck) {
-                        ped._boardingVeh = bn.obstacleVeh;
-                    }
-                    bn.wardenId = ped.id;
-                    return ped;
+            if (!ped || ped.dead || !ped.isTrafficWarden) continue;
+            activeWardenCount++;
+            const d = Math.hypot(ped.x - bn.x, ped.y - bn.y);
+            if (d < 620 && (!ped.wardenBottleneck || ped.wardenBottleneck.id === bn.id || d < 220)) {
+                ped.wardenBottleneck = bn;
+                if (bn.obstacleVeh && !bn.obstacleVeh.destroyed && bn.obstacleVeh.driver === null && !bn.obstacleVeh.towedByTruck && !towClaimedObs) {
+                    ped._boardingVeh = bn.obstacleVeh;
+                    ped.homeCruiser = bn.obstacleVeh;
+                } else {
+                    ped._boardingVeh = null;
+                    ped.homeCruiser = null;
                 }
-            }
-            if (ped.kind === "COP" && !ped.inCombat && !ped.missionTag && (!ped._boardingVeh || ped._boardingVeh === bn.obstacleVeh)) {
-                const d = Math.hypot(ped.x - bn.x, ped.y - bn.y);
-                if (d < bestDist) {
-                    bestDist = d;
-                    assignedWarden = ped;
-                }
+                bn.wardenId = ped.id;
+                bn.wardenArrived = Math.hypot(ped.x - bn.flaggerX, ped.y - bn.flaggerY) < 135;
+                return ped;
             }
         }
-
-        if (assignedWarden) {
-            assignedWarden.isTrafficWarden = true;
-            assignedWarden.wardenRole = "VCPD TRAFFIC WARDEN";
-            assignedWarden.carryProp = "TRAFFIC_WAND";
-            assignedWarden.wardenBottleneck = bn;
-            if (bn.obstacleVeh && !bn.obstacleVeh.destroyed && bn.obstacleVeh.driver === null && !bn.obstacleVeh.towedByTruck) {
-                assignedWarden._boardingVeh = bn.obstacleVeh;
-                assignedWarden.homeCruiser = bn.obstacleVeh;
-            }
-            bn.wardenId = assignedWarden.id;
-            return assignedWarden;
-        }
+        // Cap citywide Traffic Wardens at 2 so streets are never spammed with wardens!
+        if (activeWardenCount >= 2) return null;
 
         // 2. Otherwise, spawn a physical VCPD Traffic Warden / Road Ranger strictly off-screen on a nearby sidewalk/road
         if (g.peds.length >= 168 || typeof Pedestrian === "undefined") return null;
@@ -1796,16 +1803,16 @@ class ViceWorldDirector {
                     angle: Math.atan2(bn.y - sy, bn.x - sx),
                     kind: "COP",
                     g24Type: "police",
-                    copWeapon: "PISTOL",
+                    copWeapon: null,
                     hp: 115,
                     speed: 94
                 });
                 warden.isTrafficWarden = true;
-                warden.isReliefDriver = true;
+                warden.isReliefDriver = false;
                 warden.wardenRole = "VCPD TRAFFIC WARDEN";
                 warden.carryProp = "TRAFFIC_WAND";
                 warden.wardenBottleneck = bn;
-                if (bn.obstacleVeh && !bn.obstacleVeh.destroyed && bn.obstacleVeh.driver === null && !bn.obstacleVeh.towedByTruck) {
+                if (bn.obstacleVeh && !bn.obstacleVeh.destroyed && bn.obstacleVeh.driver === null && !bn.obstacleVeh.towedByTruck && !towClaimedObs) {
                     warden._boardingVeh = bn.obstacleVeh;
                     warden.homeCruiser = bn.obstacleVeh;
                 }
@@ -1860,6 +1867,9 @@ class ViceWorldDirector {
         const clearSide = (bn && bn.clearSide) ? bn.clearSide : 1;
 
         // 1. When within 340px of the jam (visual whistle/wand range down the block), wave the glowing orange traffic baton & issue physical steering/alternating-hold directives!
+        if (bn && Math.hypot((bn.flaggerX || targetX) - ped.x, (bn.flaggerY || targetY) - ped.y) < 135) {
+            bn.wardenArrived = true;
+        }
         if (distToTarget < 340 && Array.isArray(g.vehicles)) {
             ped.isDirectingTraffic = true;
             ped.wandWaveTimer = 0.85;
@@ -1922,9 +1932,20 @@ class ViceWorldDirector {
             ped.isDirectingTraffic = false;
         }
 
-        // 2. If there is an intact unoccupied vehicle obstructing the traffic lane (whether police cruiser, criminal car, or abandoned civilian car),
+        // 2. If there is an intact unoccupied vehicle obstructing the traffic lane AND no Tow Truck has already claimed it,
         // the Traffic Warden physically walks up to its driver-side door, opens the door, climbs in, and drives it out of the blocked lane!
-        if (obsVeh && !obsVeh.destroyed && obsVeh.driver === null && !obsVeh.towedByTruck && obsVeh !== (g.player && g.player.inVehicle)) {
+        const towHandlingObs = Boolean(
+            obsVeh &&
+            Array.isArray(g.vehicles) &&
+            g.vehicles.some((tv) => tv && !tv.destroyed && tv.driver === "AI_TOW" && (
+                tv.towingVehicle === obsVeh ||
+                (tv.towTarget === obsVeh && Math.hypot(tv.x - obsVeh.x, tv.y - obsVeh.y) < 165)
+            ))
+        );
+        if (towHandlingObs) {
+            ped._boardingVeh = null;
+            ped.homeCruiser = null;
+        } else if (obsVeh && !obsVeh.destroyed && obsVeh.driver === null && !obsVeh.towedByTruck && obsVeh !== (g.player && g.player.inVehicle)) {
             ped._boardingVeh = obsVeh;
             ped.homeCruiser = obsVeh;
             const boardDist = Math.max(46, (obsVeh.w || 48) * 0.54 + 14);

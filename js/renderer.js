@@ -12067,7 +12067,8 @@ class RetroRenderer {
             const bns = game.director.laneTracker.activeBottlenecks;
             for (let bi = 0; bi < bns.length; bi++) {
                 const bn = bns[bi];
-                if (!bn || !Array.isArray(bn.taperCones)) continue;
+                // Only render safety cones once the Traffic Warden has physically arrived near the scene (zero magic floating cones!)
+                if (!bn || !bn.wardenArrived || !Array.isArray(bn.taperCones)) continue;
                 for (let ci = 0; ci < bn.taperCones.length; ci++) {
                     const cn = bn.taperCones[ci];
                     if (cn.x < minX || cn.x > maxX || cn.y < minY || cn.y > maxY) continue;

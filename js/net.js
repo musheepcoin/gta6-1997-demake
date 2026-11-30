@@ -2828,11 +2828,16 @@ class ViceNetworkManager {
                 const predX = drvCode !== 0 ? (x + (vx || 0) * 0.035) : x;
                 const predY = drvCode !== 0 ? (y + (vy || 0) * 0.035) : y;
                 const errDist = Math.hypot(predX - (v.x || 0), predY - (v.y || 0));
+                const isLocallyHeldNow = ((v._localNetHoldTimer || 0) > 0 || (v.wardenHoldTimer || 0) > 0) && errDist < 220;
                 if (isInitialServerBootstrap || (isMod && drvCode === 0 && !(flags & 256)) || errDist > 220) {
                     v.x = predX;
                     v.y = predY;
                     v.z = z;
                     v.angle = a;
+                    v.netErrX = 0;
+                    v.netErrY = 0;
+                } else if (isLocallyHeldNow) {
+                    // Do not drag a locally stopped `srv_trf_*` vehicle through a Traffic Warden, stopped player car, or wreck!
                     v.netErrX = 0;
                     v.netErrY = 0;
                 } else {
@@ -2865,7 +2870,7 @@ class ViceNetworkManager {
                     }
                 }
                 v.driver = resolvedDriver;
-                if (resolvedDriver === null) {
+                if (resolvedDriver === null || isLocallyHeldNow) {
                     v.vx = 0;
                     v.vy = 0;
                     v.speed = 0;

@@ -2640,6 +2640,9 @@ class Vehicle {
         if ((this.wardenHoldTimer || 0) > 0) {
             this.wardenHoldTimer = Math.max(0, this.wardenHoldTimer - dt);
         }
+        if ((this._aiOffsetLockTimer || 0) > 0) {
+            this._aiOffsetLockTimer = Math.max(0, this._aiOffsetLockTimer - dt);
+        }
         if (this.aiPullOverTimer > 0) {
             this.aiPullOverTimer = Math.max(0, this.aiPullOverTimer - dt);
         } else if (this.aiPullOverOffset) {
@@ -2706,13 +2709,16 @@ class Vehicle {
                 };
 
                 if (cosDiff > 0.35 && forwardDist < 42 && forwardDist > -275 && lateralDist < 58) {
-                    const prefSide = signedLat > 6 ? -1 : 1; // Default: pull right (+1), clamped to ±14px so vehicle stays strictly inside its 64px lane tile!
+                    const lockedSign = (this._aiOffsetLockTimer || 0) > 0 && this.aiPullOverOffset ? Math.sign(this.aiPullOverOffset) : 0;
+                    const prefSide = lockedSign !== 0 ? lockedSign : (signedLat > 6 ? -1 : 1);
                     if (isRightSafe(prefSide * 14)) {
                         this.aiPullOverOffset = prefSide * 14;
                         this.aiPullOverTimer = 2.0;
-                    } else if (isRightSafe(-prefSide * 14)) {
+                        this._aiOffsetLockTimer = 2.2;
+                    } else if (lockedSign === 0 && isRightSafe(-prefSide * 14)) {
                         this.aiPullOverOffset = -prefSide * 14;
                         this.aiPullOverTimer = 2.0;
+                        this._aiOffsetLockTimer = 2.2;
                     }
                     this.aiTurnSignal = 2; // 4-way hazard blinkers
                     if (lateralDist < 22 && forwardDist < 0) {
@@ -3805,12 +3811,14 @@ class Vehicle {
                 if (this.aiLaneChangeCooldown <= 0 && this.tryAdjacentLaneChange(bx, by, curZ, map, game)) {
                     return { throttle: this.speed > 62 ? 0 : 0.34, steer: 0, handbrake: false };
                 }
-                const prefSides = (this.aiPullOverOffset && this.aiPullOverOffset > 0) ? [1, -1] : [-1, 1];
+                const lockedBypass = (this._aiOffsetLockTimer || 0) > 0 && this.aiPullOverOffset ? Math.sign(this.aiPullOverOffset) : 0;
+                const prefSides = lockedBypass !== 0 ? [lockedBypass] : ((this.aiPullOverOffset && this.aiPullOverOffset > 0) ? [1, -1] : [-1, 1]);
                 for (const bSide of prefSides) {
                     const safeOff = this.clampSafeInLaneOffset(bSide * 14, laneBlockX, laneBlockY, this.aiChosenDir.dx || 0, this.aiChosenDir.dy || 0, curZ, map);
                     if (Math.abs(safeOff) >= 10) {
                         this.aiPullOverOffset = safeOff;
-                        this.aiPullOverTimer = 1.65;
+                        this.aiPullOverTimer = 1.85;
+                        this._aiOffsetLockTimer = 2.2;
                         this.aiTurnSignal = bSide;
                         break;
                     }
@@ -4080,6 +4088,9 @@ class Vehicle {
             this.aiTargetBlockY = by + this.aiChosenDir.dy;
         }
 
+        if ((this._aiOffsetLockTimer || 0) > 0) {
+            this._aiOffsetLockTimer = Math.max(0, this._aiOffsetLockTimer - dt);
+        }
         if (this.aiPullOverTimer > 0) {
             this.aiPullOverTimer = Math.max(0, this.aiPullOverTimer - dt);
         } else if (this.aiPullOverOffset) {
@@ -5118,6 +5129,15 @@ class Vehicle {
                     if (ot.towTarget === v || ot.towingVehicle === v) return false;
                 }
             }
+            // De-conflict with active Traffic Wardens / Relief Officers: don't dispatch a Tow Truck for an intact car an officer is already boarding!
+            if (!v.destroyed && game && Array.isArray(game.peds)) {
+                for (let pi = 0; pi < game.peds.length; pi++) {
+                    const wp = game.peds[pi];
+                    if (wp && !wp.dead && (wp.isTrafficWarden || wp.isReliefDriver) && wp._boardingVeh === v) {
+                        return false;
+                    }
+                }
+            }
             return true;
         };
 
@@ -5725,14 +5745,65 @@ class Vehicle {
                 game.net.isClientWorldSyncActive()
             ))
         ) {
-            this.x += (this.vx || 0) * dt;
-            this.y += (this.vy || 0) * dt;
-            if (this.netErrX || this.netErrY) {
-                const blend = Math.min(1.0, dt * 6.5);
-                this.x += (this.netErrX || 0) * blend;
-                this.y += (this.netErrY || 0) * blend;
-                this.netErrX = (this.netErrX || 0) * (1.0 - blend);
-                this.netErrY = (this.netErrY || 0) * (1.0 - blend);
+            if ((this.wardenHoldTimer || 0) > 0) {
+                this.wardenHoldTimer = Math.max(0, this.wardenHoldTimer - dt);
+            }
+            if ((this._localNetHoldTimer || 0) > 0) {
+                this._localNetHoldTimer = Math.max(0, this._localNetHoldTimer - dt);
+            }
+            // Bridge 10Hz Server-Driven Cars (`srv_trf_*`) with Local 60FPS Obstacles, Traffic Wardens & Emergency Rigs!
+            // Prevents server dead-reckoning from plowing blindly through stopped local cars, wrecks, Tow Trucks, or Warden STOP holds!
+            let locallyHeld = (this.wardenHoldTimer || 0) > 0;
+            if (!locallyHeld && !this.destroyed && this.driver === "AI_TRAFFIC" && game && game.player &&
+                Math.abs(this.x - game.player.x) < 950 && Math.abs(this.y - game.player.y) < 950 &&
+                game._vehGridHead && game._vehGridNext) {
+                const sCos = Math.cos(this.angle || 0), sSin = Math.sin(this.angle || 0);
+                const myHalfL = (this.w || 60) * 0.50;
+                const vHead = game._vehGridHead, vNext = game._vehGridNext;
+                const gx0 = Math.max(0, (this.x - 96) >> 8), gx1 = Math.min(127, (this.x + 96) >> 8);
+                const gy0 = Math.max(0, (this.y - 96) >> 8), gy1 = Math.min(127, (this.y + 96) >> 8);
+                for (let gy = gy0; gy <= gy1 && !locallyHeld; gy++) {
+                    const rowOff = gy << 7;
+                    for (let gx = gx0; gx <= gx1 && !locallyHeld; gx++) {
+                        for (let ovi = vHead[rowOff | gx]; ovi !== undefined && ovi !== -1; ovi = vNext[ovi]) {
+                            const ov = game.vehicles[ovi];
+                            if (!ov || ov === this || ov.waterOnly) continue;
+                            if (ov.z !== undefined && this.z !== undefined && Math.abs(ov.z - this.z) > 0.25) continue;
+                            const dx = ov.x - this.x, dy = ov.y - this.y;
+                            const fwd = dx * sCos + dy * sSin;
+                            const lat = Math.abs(-dx * sSin + dy * sCos);
+                            const gap = fwd - (myHalfL + (ov.w || 60) * 0.50);
+                            const ovSpd = Math.hypot(ov.vx || 0, ov.vy || 0);
+                            if (fwd > 6 && gap < 22 && lat < 20 && (ov.destroyed || ovSpd < 14 || ov.driver === "PLAYER")) {
+                                locallyHeld = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (locallyHeld) {
+                const bMult = Math.pow(0.004, dt);
+                this.vx = (this.vx || 0) * bMult;
+                this.vy = (this.vy || 0) * bMult;
+                if (Math.hypot(this.vx, this.vy) < 12) {
+                    this.vx = 0;
+                    this.vy = 0;
+                }
+                this.speed = Math.hypot(this.vx, this.vy);
+                this.netErrX = 0;
+                this.netErrY = 0;
+                this._localNetHoldTimer = 0.28;
+            } else {
+                this.x += (this.vx || 0) * dt;
+                this.y += (this.vy || 0) * dt;
+                if (this.netErrX || this.netErrY) {
+                    const blend = Math.min(1.0, dt * 6.5);
+                    this.x += (this.netErrX || 0) * blend;
+                    this.y += (this.netErrY || 0) * blend;
+                    this.netErrX = (this.netErrX || 0) * (1.0 - blend);
+                    this.netErrY = (this.netErrY || 0) * (1.0 - blend);
+                }
             }
             if (this.netTargetZ !== undefined) {
                 this.z += (this.netTargetZ - this.z) * Math.min(1.0, dt * 10.0);

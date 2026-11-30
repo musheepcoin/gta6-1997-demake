@@ -12644,7 +12644,9 @@ class LeonidaGame {
                     tv.towTarget === v ||
                     tv.towingVehicle === v
                 )
-            );
+            ) || (!v.destroyed && Array.isArray(this.peds) && this.peds.some(
+                (pd) => pd && !pd.dead && (pd.isTrafficWarden || pd.isReliefDriver) && pd._boardingVeh === v
+            ));
             if (alreadyTargeted) continue;
 
             bestDist = effScoreDist;
@@ -16358,7 +16360,7 @@ class LeonidaGame {
                 }
 
                 // Check close-range COP baton strike / tackle arrest / car-door pull AND ranged weapon fire on local player even in client sync mode
-                if (ped.kind === "COP" && (this.wantedLevel > 0 || ped.carjackedCop) && !p.dead && !this.activeInterior) {
+                if (ped.kind === "COP" && !ped.isTrafficWarden && (this.wantedLevel > 0 || ped.carjackedCop) && !p.dead && !this.activeInterior) {
                     ped.inCombat = true;
                     const effWantedSync = Math.max(1, this.wantedLevel || 1);
                     const targetEnt = p.inVehicle || p;
@@ -16855,7 +16857,9 @@ class LeonidaGame {
                     ped._boardingVeh.driver === null &&
                     !ped._boardingVeh.towedByTruck
                 );
-                let rawCopTarget = activeReliefTarget ? null : (this.getNearestWantedTarget(ped.x, ped.y, ped.angle) || (ped.carjackedCop && p && !p.dead ? {
+                const isDedicatedWarden = Boolean(ped.isTrafficWarden);
+                // Dedicated Traffic Wardens are unarmed Road Rangers — they NEVER abandon their bottleneck to chase or shoot wanted suspects!
+                let rawCopTarget = (activeReliefTarget || isDedicatedWarden) ? null : (this.getNearestWantedTarget(ped.x, ped.y, ped.angle) || (ped.carjackedCop && p && !p.dead ? {
 
                     x: p.inVehicle ? p.inVehicle.x : p.x,
 
@@ -17089,7 +17093,7 @@ class LeonidaGame {
                             ? ped._boardingVeh
                             : null);
                     let bestCarDist = returnCar ? Math.hypot(returnCar.x - ped.x, returnCar.y - ped.y) : 780;
-                    if (!returnCar && !isCompoundGuard) {
+                    if (!returnCar && !isCompoundGuard && !ped.isTrafficWarden) {
                         const vHead = this._vehGridHead;
                         const vNext = this._vehGridNext;
                         if (vHead && vNext) {
@@ -17109,7 +17113,7 @@ class LeonidaGame {
                                             !v.towedByTruck &&
                                             !((v.isStaticParked || v.isCurbParked) && !v._worldModified && !v.lastPlayerDriven) &&
                                             !v.isEstateCar &&
-                                            (v.isPolice || v.wasCriminalCar || ped.isTrafficWarden)
+                                            (v.isPolice || v.wasCriminalCar)
                                         ) {
                                             const d = Math.hypot(v.x - ped.x, v.y - ped.y);
                                             if (d < bestCarDist) {

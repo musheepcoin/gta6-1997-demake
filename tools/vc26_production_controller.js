@@ -2635,6 +2635,33 @@ function runSimulations() {
             `Wreck bottleneck computes safe cone-taper flagger post out of open bypass lane and dispatches Traffic Warden (flaggerX=${bn ? Math.round(bn.flaggerX) : "none"}, warden=${activeWarden ? activeWarden.id : "none"})`
         );
 
+        // 2B. Verify Architectural Isolation:
+        //     - Even at 2★ wanted level, Traffic Warden stays 100% non-combat (`inCombat=false`, `copWeapon=null`)!
+        //     - Warden assigned to a wreck NEVER steals unrelated empty cars down the street!
+        //     - 10Hz Server-Driven `srv_trf_*` vehicle halts cleanly for `wardenHoldTimer` / local stopped obstacles!
+        const unrelatedEmptyCar = sandbox.makeVeh("unrelated_empty_sedan", "MINT_STALLION", activeWarden.x + 95, activeWarden.y, 0);
+        unrelatedEmptyCar.driver = null;
+        unrelatedEmptyCar._worldModified = true;
+        const srvCar = sandbox.makeVeh("srv_trf_warden_hold_test", "REGAL_SEDAN", 444.5 * 64, 261.4 * 64, -Math.PI * 0.5);
+        srvCar.driver = "AI_TRAFFIC";
+        srvCar._serverDriven = true;
+        srvCar._lastNetSyncMs = sandbox.performance.now();
+        srvCar.netTargetX = srvCar.x; srvCar.netTargetY = srvCar.y - 40;
+        srvCar.netErrX = 0; srvCar.netErrY = -30;
+        srvCar.vx = 0; srvCar.vy = -140; srvCar.speed = 140;
+        srvCar.wardenHoldTimer = 1.2;
+        g.vehicles.push(unrelatedEmptyCar, srvCar);
+        const prevWanted45 = g.wantedLevel;
+        g.wantedLevel = 2;
+        stepSec(0.45);
+        g.wantedLevel = prevWanted45;
+        assert(
+            !activeWarden.inCombat && activeWarden.copWeapon === null && unrelatedEmptyCar.driver === null && srvCar.speed === 0 && srvCar.netErrY === 0,
+            `Dedicated Warden stays non-combat at 2★ (inCombat=${activeWarden.inCombat}), ignores unrelated empty cars (drv=${unrelatedEmptyCar.driver}), & halts 10Hz srv_trf_* car (spd=${srvCar.speed})`
+        );
+        g.vehicles.splice(g.vehicles.indexOf(unrelatedEmptyCar), 1);
+        g.vehicles.splice(g.vehicles.indexOf(srvCar), 1);
+
         // 3. Simulate Tow Truck hooking the wreck (`wreckCar.towedByTruck = towTruck`) and verify bottleneck resolution + Warden Stand-Down!
         const towTruck = sandbox.makeVeh("audit_tow_standdown", "TOW_TRUCK", 444.5 * 64, 258.8 * 64, -Math.PI * 0.5);
         towTruck.driver = "AI_TOW";
