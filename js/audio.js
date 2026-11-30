@@ -2147,36 +2147,79 @@ class RetroAudioEngine {
         }
     }
 
-    playMotorcycleWipeout(intensity = 1.0, isMicro = false) {
+    playMotorcycleWipeout(intensity = 1.0, isMicro = false, tier = 3) {
         if (!this.initialized || this.muted || !this.ctx) return;
         const now = this.ctx.currentTime;
-        if (this._lastMotoCrashTime && now - this._lastMotoCrashTime < 0.22) return;
+        const minGap = tier <= 1 ? 0.16 : 0.22;
+        if (this._lastMotoCrashTime && now - this._lastMotoCrashTime < minGap) return;
         this._lastMotoCrashTime = now;
-        const k = Math.max(0.45, Math.min(1.6, intensity));
+        const k = Math.max(0.35, Math.min(1.75, intensity));
 
-        // 1. Sharp metallic fork / tubular frame impact transient
-        const metalRate = (isMicro ? 1.38 : 1.18) + Math.random() * 0.16;
-        if (!this.playSample("crash_metal", Math.min(0.16, 0.11 * k), metalRate, 0.58)) {
-            this.playNoise(0.14 * k, 1350, 0.10 * k);
-        }
-        if (!isMicro && k > 0.85) {
-            this.playSample("tire_squeal", Math.min(0.085, 0.055 * k), 1.24 + Math.random() * 0.14, 0.34);
+        // Tier 1: Glancing Scrape / Handlebar Tank-Slapper Wobble (short metallic brush + tire chirp, no heavy crash)
+        if (tier <= 1) {
+            if (isMicro) {
+                this.playBicycleBump(0.55 * k, false);
+                return;
+            }
+            if (typeof this.playBandNoise === "function") {
+                this.playBandNoise(0.11, 3650, 5.2, 0.018 * k);
+                this.playBeep(195, 0.055, "triangle", 0.024 * k);
+            }
+            this.playSample("tire_squeal", Math.min(0.05, 0.036 * k), 1.34 + Math.random() * 0.14, 0.16);
+            return;
         }
 
-        // 2. Sustained steel-and-chrome grinding scrape across asphalt (450..680ms)
-        if (typeof this.playBandNoise === "function") {
-            this.playBandNoise(0.24 * k, isMicro ? 2900 : 3350, 4.2, 0.026 * k);
-            setTimeout(() => {
-                if (!this.muted && this.ctx) {
-                    this.playBandNoise(0.28 * k, isMicro ? 2200 : 2450, 3.6, 0.020 * k);
-                }
-            }, 95);
-            if (!isMicro && k >= 0.75) {
+        // Tier 2: Lowside Spill (moderate tubular frame drop + short 260ms pavement slide)
+        if (tier === 2) {
+            const lowRate = (isMicro ? 1.42 : 1.24) + Math.random() * 0.14;
+            if (!this.playSample("crash_metal", Math.min(0.11, 0.075 * k), lowRate, 0.36)) {
+                this.playNoise(0.10 * k, 1280, 0.07 * k);
+            }
+            if (typeof this.playBandNoise === "function") {
+                this.playBandNoise(0.18 * k, isMicro ? 2800 : 3150, 4.4, 0.020 * k);
                 setTimeout(() => {
                     if (!this.muted && this.ctx) {
-                        this.playBandNoise(0.24 * k, 1780, 3.0, 0.014 * k);
+                        this.playBandNoise(0.16 * k, isMicro ? 2150 : 2350, 3.8, 0.013 * k);
                     }
-                }, 230);
+                }, 85);
+            }
+            return;
+        }
+
+        // Tier 3 (Highside Catapult) & Tier 4 (Catastrophic Terminal Wreck)
+        const metalRate = (isMicro ? 1.36 : (tier >= 4 ? 0.96 : 1.16)) + Math.random() * 0.14;
+        if (tier >= 4 && !isMicro) {
+            this.playSample("crash_heavy", Math.min(0.17, 0.135 * k), 0.92 + Math.random() * 0.10, 0.82);
+            if (typeof this.playGlassSmash === "function") this.playGlassSmash();
+        }
+        if (!this.playSample("crash_metal", Math.min(0.165, 0.115 * k), metalRate, tier >= 4 ? 0.72 : 0.56)) {
+            this.playNoise(0.15 * k, 1350, 0.11 * k);
+        }
+        if (!isMicro) {
+            this.playSample("tire_squeal", Math.min(0.095, 0.060 * k), 1.22 + Math.random() * 0.14, 0.36);
+        }
+
+        // Multi-stage steel-and-chrome grinding scrape across asphalt (450ms in Tier 3, ~820ms in Tier 4!)
+        if (typeof this.playBandNoise === "function") {
+            this.playBandNoise(0.26 * k, isMicro ? 2900 : 3450, 4.2, 0.028 * k);
+            setTimeout(() => {
+                if (!this.muted && this.ctx) {
+                    this.playBandNoise(0.28 * k, isMicro ? 2200 : 2480, 3.6, 0.022 * k);
+                }
+            }, 95);
+            if (!isMicro) {
+                setTimeout(() => {
+                    if (!this.muted && this.ctx) {
+                        this.playBandNoise(0.26 * k, 1780, 3.0, 0.016 * k);
+                    }
+                }, 235);
+                if (tier >= 4) {
+                    setTimeout(() => {
+                        if (!this.muted && this.ctx) {
+                            this.playBandNoise(0.30 * k, 1380, 2.6, 0.014 * k);
+                        }
+                    }, 420);
+                }
             }
         }
     }

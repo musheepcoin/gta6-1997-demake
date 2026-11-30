@@ -1678,6 +1678,7 @@ class Vehicle {
         this.laidDown = false;
         this.laidDownSpin = 0;
         this.wobbleTimer = 0;
+        this.lastImpactTier = 0;
     }
 
     normalizeAngle(a) {
@@ -5948,16 +5949,21 @@ class Vehicle {
                     typeof game.triggerMotorcycleWipeout === "function"
                 );
                 const isMicroWall = (this.specKey === "BMX_BIKE" || this.specKey === "E_SCOOTER");
-                const wallEjectMin = isMicroWall ? 158 : 182;
+                const wallLowsideMin = isMicroWall ? 128 : 138;
                 const effWallImpact = impact * (0.30 + 0.70 * headOnRatio);
-                const shouldWallEject = isMotoPlayerWall && impact >= wallEjectMin && headOnRatio >= 0.52 && effWallImpact >= (isMicroWall ? 128 : 148);
+                // 4-Degree Motorcycle Wall Impact:
+                // - Tier 1 (Oblique Scrape / Low Speed < 138 or headOnRatio < 0.45): Tank-slapper handlebar wobble without ejection
+                // - Tier 2 (Moderate Wall Hit, effWallImpact 115..194): Lowside Spill (short asphalt slide, light trauma)
+                // - Tier 3 (Fast Wall Slam, effWallImpact 195..354): Highside Catapult over handlebars
+                // - Tier 4 (Full-Throttle Wall Obliteration, effWallImpact >= 355): Terminal Wreck + ruptured fuel tank fire
+                const shouldWallEject = isMotoPlayerWall && impact >= wallLowsideMin && headOnRatio >= 0.45 && effWallImpact >= (isMicroWall ? 110 : 118);
 
-                if (shouldWallEject || (impact > 92 && (this.crashCooldown || 0) <= 0)) {
+                if (shouldWallEject || (impact > 86 && (this.crashCooldown || 0) <= 0)) {
                     this.crashCooldown = 0.45;
                     const dmgScale = (0.35 + 0.65 * headOnRatio) * stuntShield;
                     this.receiveImpactDamage(Math.max(4.6, (impact - 80) * (this.driver === "PLAYER" ? 0.095 : 0.068) * dmgScale), hitX, hitY, false, game);
 
-                    // Realistic High-Speed Motorcycle-vs-Solid-Wall Handlebar Ejection (vs. oblique wall-scrape handlebar wobble)!
+                    // Realistic 4-Degree Motorcycle-vs-Solid-Wall Physics (Tier 1 Wobble vs. Tier 2 Lowside / Tier 3 Highside / Tier 4 Terminal Wreck)!
                     if (shouldWallEject) {
                         const wallNx = pushLen > 0.01 ? (pushDx / pushLen) : -Math.cos(this.angle);
                         const wallNy = pushLen > 0.01 ? (pushDy / pushLen) : -Math.sin(this.angle);
@@ -5967,10 +5973,19 @@ class Vehicle {
                         const ejectDirY = wallNy * 0.58 + wallNx * tanSign * 0.81;
                         game.triggerMotorcycleWipeout(this, null, effWallImpact, hitX, hitY, ejectDirX, ejectDirY, "WALL");
                     } else if (isMotoPlayerWall) {
-                        this.wobbleTimer = 0.42;
-                        if (!isMicroWall) game.spawnParticle(hitX, hitY, "SPARK");
+                        this.wobbleTimer = 0.46;
+                        this.lastImpactTier = 1;
+                        if (!isMicroWall) {
+                            game.spawnParticle(hitX, hitY, "SPARK");
+                            game.spawnParticle(hitX + (Math.random() - 0.5) * 8, hitY + (Math.random() - 0.5) * 8, "SPARK");
+                        }
                         if (game.audio && typeof game.audio.playMotorcycleWipeout === "function") {
-                            game.audio.playMotorcycleWipeout(Math.min(0.85, (impact - 75) / 160), isMicroWall);
+                            game.audio.playMotorcycleWipeout(Math.min(0.65, (impact - 70) / 160), isMicroWall, 1);
+                        }
+                        const nowWobMs = typeof performance !== "undefined" ? performance.now() : 0;
+                        if (typeof game.addFloatingText === "function" && nowWobMs - (this._lastWobbleTxtMs || 0) > 1400) {
+                            this._lastWobbleTxtMs = nowWobMs;
+                            game.addFloatingText(this.x, this.y - 24, "⚠️ TANK SLAPPER!", "#facc15");
                         }
                     } else if (this.driver === "PLAYER") {
                         if (this.specKey !== "BMX_BIKE") {

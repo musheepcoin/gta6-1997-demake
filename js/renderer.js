@@ -12539,21 +12539,39 @@ class RetroRenderer {
                 const isLaidDownMoto = Boolean(v.laidDown && !v.destroyed && !v.driver);
                 const motoShOff = isLaidDownMoto ? 1.15 : (3.4 + airZ * 20.0);
                 if (isLaidDownMoto) {
-                    // Dark scuffed asphalt / oil-scrape patch beneath knocked-over motorcycle
+                    // Tier-scaled dark scuffed asphalt / ruptured fuel-oil patch beneath knocked-over motorcycle
                     const lSide = v.laidDownSide || 1;
+                    const impTier = v.lastImpactTier || 3;
+                    const poolScale = impTier >= 4 ? 1.18 : (impTier === 2 ? 0.65 : 0.85);
                     this.pushSolidQuad3D(
                         v.x - sinA * 2.5 * lSide,
                         v.y + cosA * 2.5 * lSide,
                         vz - 0.027,
-                        (v.w || 38) * 0.78,
-                        14.5,
+                        (v.w || 38) * poolScale,
+                        13.5 * poolScale + 3.0,
                         renderAngle + lSide * 0.14,
                         0.03,
                         0.04,
                         0.06,
-                        0.48,
+                        impTier >= 4 ? 0.64 : (impTier === 2 ? 0.34 : 0.48),
                         SPRITE_DRAW_ORDER.TIRE_MARKS
                     );
+                    if (impTier >= 4 && Math.hypot(v.vx || 0, v.vy || 0) > 28) {
+                        // Glowing incandescent orange friction ember streak under catastrophic Tier-4 skidding bike
+                        this.pushSolidQuad3D(
+                            v.x - cosA * 6.0 - sinA * 3.0 * lSide,
+                            v.y - sinA * 6.0 + cosA * 3.0 * lSide,
+                            vz - 0.021,
+                            18.0,
+                            3.6,
+                            renderAngle,
+                            1.0,
+                            0.52,
+                            0.08,
+                            0.78,
+                            SPRITE_DRAW_ORDER.TIRE_MARKS
+                        );
+                    }
                 }
                 this.pushAtlasSprite3D(
                     rect,

@@ -3835,10 +3835,48 @@ function runSimulations() {
             step59(0.65);
             const insideBldg = g59.map.resolveCircleBuildingCollision(g59.player.x, g59.player.y, 10, g59.player.z || 2.0, true, false).hit;
             assert(
-                ejectedWall && !insideBldg,
-                `Full-throttle SUPERBIKE wall slam ejects rider & lays bike down with 0 solid-building wall clipping (ejected=${ejectedWall}, insideBldg=${insideBldg})`
+                ejectedWall && !insideBldg && wallSuper.lastImpactTier === 4 && (wallSuper.burnTimer || 0) > 0,
+                `Tier 4 Catastrophic SUPERBIKE wall slam ejects rider, ruptures fuel tank (${(wallSuper.burnTimer || 0).toFixed(2)}s), & clips 0 walls (ejected=${ejectedWall}, tier=${wallSuper.lastImpactTier}, insideBldg=${insideBldg})`
             );
         }
+
+        // 4. Verify Tier 2 (Lowside Spill) vs Tier 4 (Heavy Truck Catastrophic Ram) progressive scaling!
+        g59.vehicles.length = 0;
+        g59.peds.length = 0;
+        const lowCar = sb59.makeVeh("moto_test_low_car", "REGAL_SEDAN", roadX, roadY, -Math.PI * 0.5);
+        lowCar.driver = "PLAYER";
+        lowCar.vy = -175; lowCar.vx = 0; lowCar.speed = 175;
+        g59.player.inVehicle = lowCar;
+        g59.player.seatIndex = 0;
+        const lowAiBike = sb59.makeVeh("moto_test_low_bike", "HARLEY_BIKE", roadX, roadY - 38, -Math.PI * 0.5);
+        lowAiBike.driver = "AI_TRAFFIC";
+        lowAiBike.vy = -65; lowAiBike.vx = 0; lowAiBike.speed = 65; // closing = 110 px/s -> Tier 2 Lowside!
+        g59.vehicles.push(lowCar, lowAiBike);
+        step59(0.08);
+        const lowBiker = g59.peds.find((pd) => pd.fromBike);
+        step59(0.65);
+        assert(
+            lowAiBike.laidDown === true && lowAiBike.lastImpactTier === 2 && Boolean(lowBiker && !lowBiker.dead && (lowBiker.stunnedTimer || 0) > 0),
+            `Tier 2 Lowside Spill (~110 px/s closing) knocks bike down gently (tier=${lowAiBike.lastImpactTier}) while AI biker survives stunned (dead=${Boolean(lowBiker && lowBiker.dead)}, stunned=${lowBiker ? (lowBiker.stunnedTimer || 0).toFixed(2) : "0"}s)`
+        );
+
+        g59.vehicles.length = 0;
+        g59.peds.length = 0;
+        const heavyTruck = sb59.makeVeh("moto_test_heavy_rig", "FLATBED_TRUCK", roadX, roadY, -Math.PI * 0.5);
+        heavyTruck.driver = "PLAYER";
+        heavyTruck.vy = -295; heavyTruck.vx = 0; heavyTruck.speed = 295;
+        g59.player.inVehicle = heavyTruck;
+        g59.player.seatIndex = 0;
+        const termBike = sb59.makeVeh("moto_test_term_bike", "SUPERBIKE", roadX, roadY - 52, -Math.PI * 0.5);
+        termBike.driver = "AI_TRAFFIC";
+        termBike.vy = -30; termBike.vx = 0; termBike.speed = 30; // heavy truck + 265 closing -> Tier 4 Catastrophic!
+        g59.vehicles.push(heavyTruck, termBike);
+        step59(0.08);
+        const termBiker = g59.peds.find((pd) => pd.fromBike);
+        assert(
+            termBike.laidDown === true && termBike.lastImpactTier === 4 && termBike.heavyDented === true && (termBike.burnTimer || 0) > 0 && Boolean(termBiker && termBiker.ragdollTier === 4),
+            `Tier 4 Heavy-Truck Catastrophic Ram (265 px/s closing) bends frame, ignites ruptured tank (burn=${(termBike.burnTimer || 0).toFixed(2)}s), & launches Tier-4 ballistic ragdoll`
+        );
         console.log("");
     }
 
