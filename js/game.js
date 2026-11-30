@@ -7415,7 +7415,11 @@ class LeonidaGame {
         bike.isCurbParked = false;
         bike.abandonedTimer = Math.max(bike.abandonedTimer || 0, 1.0);
 
-        // Mechanical chassis deformation & Tier-4 ruptured fuel tank ignition
+        // Mechanical chassis deformation, localized motorcycle headlamp/taillight fault roll & Tier-4 ruptured fuel tank ignition
+        if (typeof bike.applyLocalizedLampDamage === "function" && bike.specKey !== "BMX_BIKE") {
+            const lampSev = tier === 2 ? 7.2 : (tier >= 4 ? 28.0 : 14.5);
+            bike.applyLocalizedLampDamage(lampSev, reason === "PARKED_KNOCKOVER" ? 4.0 : 12.0, fallSide * 4.0, tier >= 4, this);
+        }
         if (tier >= 3) {
             bike.frontDented = true;
         }

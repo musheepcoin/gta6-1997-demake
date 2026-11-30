@@ -12910,73 +12910,94 @@ class RetroRenderer {
                         (turnSig < 0 && lat < 0) ||
                         (turnSig > 0 && lat > 0)
                     );
-                    // 1) Front Headlight Lenses (shattered out per-side on FL/FR corner impact!)
-                    const dBits = v.damageDeltaBits || 0;
-                    const frontLampBroken = v.heavyDented ||
-                        (lat < 0 && Boolean(dBits & (1 << CAR_DAMAGE_DELTA.FL))) ||
-                        (lat > 0 && (Boolean(dBits & (1 << CAR_DAMAGE_DELTA.FR)) || (isVcpdCharger && v.frontDented)));
-                    if (!frontLampBroken) {
-                        const fx = v.x + cosA * frontDist - sinA * lat;
-                        const fy = v.y + sinA * frontDist + cosA * lat;
+                    // 1) Independent Per-Lamp Front Headlight Lenses (0=Intact, 1=Intermittent Flicker, 2=Warm Dying Dim, 3=Shattered Socket!)
+                    const frontSlot = lampCount === 1 ? 0 : li;
+                    const fOut = typeof v.getLampLiveOutput === "function"
+                        ? v.getLampLiveOutput(frontSlot, this.time)
+                        : { brightness: 1.0, warmDrop: 0.0, skew: 0.0, state: 0 };
+                    const fx = v.x + cosA * frontDist - sinA * lat;
+                    const fy = v.y + sinA * frontDist + cosA * lat;
+                    if (fOut.state >= 3) {
+                        // Shattered headlight lens: recessed dark broken reflector cavity on that side only!
+                        this.pushSolidQuad3D(fx, fy, vz + airZ + totalPitchZ + 0.011, 2.3, 2.0, v.angle, 0.07, 0.08, 0.11, 0.88, SPRITE_DRAW_ORDER.CAR_ROOF);
+                    } else if (fOut.brightness > 0.04) {
+                        const br = fOut.brightness;
+                        const wd = fOut.warmDrop || 0;
+                        const lr = 1.0;
+                        const lg = 0.98 - wd * 0.25;
+                        const lb = 0.88 - wd * 0.56;
                         if (highBeamFlash) {
-                            this.pushSolidQuad3D(fx, fy, vz + airZ + totalPitchZ + 0.014, 3.8, 3.0, v.angle, 1.0, 0.99, 0.92, 0.99, SPRITE_DRAW_ORDER.CAR_ROOF);
-                        } else if (isDriven && nfGlobal > 0.15) {
-                            this.pushSolidQuad3D(fx, fy, vz + airZ + totalPitchZ + 0.012, 3.0, 2.5, v.angle, 1.0, 0.98, 0.88, 0.96, SPRITE_DRAW_ORDER.CAR_ROOF);
+                            this.pushSolidQuad3D(fx, fy, vz + airZ + totalPitchZ + 0.014, 3.8, 3.0, v.angle + (fOut.skew || 0), lr, lg, lb, 0.99 * br, SPRITE_DRAW_ORDER.CAR_ROOF);
+                        } else if (isDriven && (nfGlobal > 0.15 || fOut.state > 0)) {
+                            this.pushSolidQuad3D(fx, fy, vz + airZ + totalPitchZ + 0.012, 3.0, 2.5, v.angle + (fOut.skew || 0), lr, lg, lb, (0.35 + 0.62 * br), SPRITE_DRAW_ORDER.CAR_ROOF);
                         } else if (!isVcpdCharger) {
                             this.pushSolidQuad3D(fx, fy, vz + airZ + totalPitchZ + 0.012, 2.4, 2.1, v.angle, 0.82, 0.91, 0.98, 0.82, SPRITE_DRAW_ORDER.CAR_ROOF);
                         }
-                        if (isBlinkSide) {
+                        if (isBlinkSide && br > 0.25) {
                             const bLat = lat + (lat > 0 ? 1.15 : -1.15);
                             const bfx = v.x + cosA * (frontDist - 0.4) - sinA * bLat;
                             const bfy = v.y + sinA * (frontDist - 0.4) + cosA * bLat;
-                            this.pushSolidQuad3D(bfx, bfy, vz + airZ + totalPitchZ + 0.015, 2.8, 2.2, v.angle, 1.0, 0.68, 0.06, 0.98, SPRITE_DRAW_ORDER.CAR_ROOF);
+                            this.pushSolidQuad3D(bfx, bfy, vz + airZ + totalPitchZ + 0.015, 2.8, 2.2, v.angle, 1.0, 0.68, 0.06, 0.98 * br, SPRITE_DRAW_ORDER.CAR_ROOF);
                         }
+                    } else {
+                        // Momentarily cut-out intermittent bulb: unlit glass housing
+                        this.pushSolidQuad3D(fx, fy, vz + airZ + totalPitchZ + 0.011, 2.4, 2.1, v.angle, 0.28, 0.32, 0.38, 0.72, SPRITE_DRAW_ORDER.CAR_ROOF);
                     }
 
-                    // 2) Rear Taillight / Brake / Reverse Lenses (shattered out per-side on BL/BR corner impact!)
-                    const rearLampBroken = v.heavyDented ||
-                        (lat < 0 && (Boolean(dBits & (1 << CAR_DAMAGE_DELTA.BL)) || (isVcpdCharger && v.rearDented))) ||
-                        (lat > 0 && Boolean(dBits & (1 << CAR_DAMAGE_DELTA.BR)));
-                    if (!rearLampBroken) {
-                        const rx = v.x + cosA * rearDist - sinA * lat;
-                        const ry = v.y + sinA * rearDist + cosA * lat;
+                    // 2) Independent Per-Lamp Rear Taillight / Brake / Reverse Lenses (Slots 2 = RL/MotoRear, 3 = RR)
+                    const rearSlot = lampCount === 1 ? 2 : (2 + li);
+                    const rOut = typeof v.getLampLiveOutput === "function"
+                        ? v.getLampLiveOutput(rearSlot, this.time)
+                        : { brightness: 1.0, warmDrop: 0.0, skew: 0.0, state: 0 };
+                    const rx = v.x + cosA * rearDist - sinA * lat;
+                    const ry = v.y + sinA * rearDist + cosA * lat;
+                    if (rOut.state >= 3) {
+                        this.pushSolidQuad3D(rx, ry, vz + airZ - totalPitchZ + 0.011, 2.3, 1.9, v.angle, 0.10, 0.05, 0.07, 0.86, SPRITE_DRAW_ORDER.CAR_ROOF);
+                    } else if (rOut.brightness > 0.04) {
+                        const rBr = rOut.brightness;
                         if (isReversing) {
-                            this.pushSolidQuad3D(rx, ry, vz + airZ - totalPitchZ + 0.012, 3.2, 2.4, v.angle, 0.95, 0.98, 1.0, 0.96, SPRITE_DRAW_ORDER.CAR_ROOF);
-                        } else if (isBraking || (isDriven && nfGlobal > 0.15)) {
-                            this.pushSolidQuad3D(rx, ry, vz + airZ - totalPitchZ + 0.012, 3.4, 2.6, v.angle, 1.0, 0.08, 0.14, 0.96, SPRITE_DRAW_ORDER.CAR_ROOF);
+                            this.pushSolidQuad3D(rx, ry, vz + airZ - totalPitchZ + 0.012, 3.2, 2.4, v.angle, 0.95, 0.98, 1.0, 0.96 * rBr, SPRITE_DRAW_ORDER.CAR_ROOF);
+                        } else if (isBraking || (isDriven && (nfGlobal > 0.15 || rOut.state > 0))) {
+                            this.pushSolidQuad3D(rx, ry, vz + airZ - totalPitchZ + 0.012, 3.4, 2.6, v.angle, 1.0, 0.08 + (rOut.warmDrop || 0) * 0.18, 0.14, (0.32 + 0.65 * rBr), SPRITE_DRAW_ORDER.CAR_ROOF);
                         } else if (!isVcpdCharger) {
                             // Unlit dark ruby taillight housing by day / when parked
                             this.pushSolidQuad3D(rx, ry, vz + airZ - totalPitchZ + 0.012, 2.5, 2.1, v.angle, 0.58, 0.07, 0.11, 0.85, SPRITE_DRAW_ORDER.CAR_ROOF);
                         }
-                        if (isBlinkSide) {
+                        if (isBlinkSide && rBr > 0.25) {
                             const bLat = lat + (lat > 0 ? 1.15 : -1.15);
                             const brx = v.x + cosA * (rearDist + 0.4) - sinA * bLat;
                             const bry = v.y + sinA * (rearDist + 0.4) + cosA * bLat;
-                            this.pushSolidQuad3D(brx, bry, vz + airZ - totalPitchZ + 0.015, 2.9, 2.3, v.angle, 1.0, 0.65, 0.05, 0.98, SPRITE_DRAW_ORDER.CAR_ROOF);
+                            this.pushSolidQuad3D(brx, bry, vz + airZ - totalPitchZ + 0.015, 2.9, 2.3, v.angle, 1.0, 0.65, 0.05, 0.98 * rBr, SPRITE_DRAW_ORDER.CAR_ROOF);
                         }
+                    } else {
+                        this.pushSolidQuad3D(rx, ry, vz + airZ - totalPitchZ + 0.011, 2.4, 2.0, v.angle, 0.26, 0.06, 0.08, 0.75, SPRITE_DRAW_ORDER.CAR_ROOF);
                     }
                 }
 
                 // 3) Full-Width Dodge Charger LED Racetrack Tail-Light Bar on Vice-Dade Charger Cruiser (Variant 1)!
                 if (isVcpdCharger && mapInfo.remapIdx === 1 && (isBraking || (isDriven && nfGlobal > 0.12))) {
-                    const rearBroken = Boolean(v.rearDented || v.heavyDented);
-                    const barLatOff = rearBroken ? (latSpread * 0.45) : 0;
-                    const barSpan = rearBroken ? (latSpread * 1.05) : (latSpread * 2.10);
-                    const bx = v.x + cosA * (rearDist - 0.6) - sinA * barLatOff;
-                    const by = v.y + sinA * (rearDist - 0.6) + cosA * barLatOff;
-                    this.pushSolidQuad3D(
-                        bx,
-                        by,
-                        vz + airZ - totalPitchZ + 0.013,
-                        isBraking ? 2.4 : 1.8,
-                        barSpan,
-                        v.angle,
-                        1.0,
-                        isBraking ? 0.16 : 0.08,
-                        0.18,
-                        isBraking ? 0.96 : 0.86,
-                        SPRITE_DRAW_ORDER.CAR_ROOF
-                    );
+                    const rlDead = Boolean(v.lampStates && v.lampStates[2] >= 3);
+                    const rrDead = Boolean(v.lampStates && v.lampStates[3] >= 3);
+                    if (!(rlDead && rrDead)) {
+                        const oneSideDead = rlDead !== rrDead;
+                        const barLatOff = oneSideDead ? (rlDead ? latSpread * 0.52 : -latSpread * 0.52) : 0;
+                        const barSpan = oneSideDead ? (latSpread * 1.05) : (latSpread * 2.10);
+                        const bx = v.x + cosA * (rearDist - 0.6) - sinA * barLatOff;
+                        const by = v.y + sinA * (rearDist - 0.6) + cosA * barLatOff;
+                        this.pushSolidQuad3D(
+                            bx,
+                            by,
+                            vz + airZ - totalPitchZ + 0.013,
+                            isBraking ? 2.4 : 1.8,
+                            barSpan,
+                            v.angle,
+                            1.0,
+                            isBraking ? 0.16 : 0.08,
+                            0.18,
+                            isBraking ? 0.96 : 0.86,
+                            SPRITE_DRAW_ORDER.CAR_ROOF
+                        );
+                    }
                 }
             }
 
@@ -14405,82 +14426,106 @@ class RetroRenderer {
                 addLightPool(sc.x, sc.y, (v.specKey === "BMX_BIKE" ? 28 : 38) * pxScale, "rgba(200, 215, 255, 0.42)", "rgba(100, 130, 190, 0.15)");
             }
 
-            // Front Bumper / Bow Center in Screen Space
-            const fxWorld = v.x + cosA * frontDist;
-            const fyWorld = v.y + sinA * frontDist;
-            const fSc = this.worldToScreen(fxWorld, fyWorld, vz);
-
-            // Long Wide-Base Headlight Beam (cars/trucks = wide dual beam, motorcycles/boats = single central searchlight)
+            // Independent Per-Lamp Headlight Cones & Bulbs:
+            // Cars/Trucks cast TWO separate left/right beams (FL & FR) and Motorcycles/Scooters cast their single central headlamp (FM),
+            // so a smashed left lamp produces a true asymmetric "one-eyed" ("borgne") right-only beam, loose wiring flickers live,
+            // failing regulators glow warm amber, and dented housings project slightly skewed beams!
             const isBike = v.specKey === "BMX_BIKE";
             const isScoot = v.specKey === "E_SCOOTER";
-            const beamLen = (isBike ? 52 : (isScoot ? 86 : (v.isMotorcycle ? 140 : (v.driver === "PLAYER" ? 185 : 158)))) * pxScale;
-            const coneSpread = isBike ? 0.28 : (isScoot ? 0.20 : ((v.isMotorcycle || isWaterCraft) ? 0.22 : 0.32));
-            const baseHalfWPx = (v.isMotorcycle || isWaterCraft) ? (2.2 * pxScale) : ((latSpread + 3.2) * pxScale);
-
-            addHeadlightCone(
-                fSc.x,
-                fSc.y,
-                beamAng,
-                beamLen,
-                coneSpread,
-                baseHalfWPx,
-                isScoot ? "rgba(220, 255, 245, 0.96)" : "rgba(255, 250, 225, 0.98)",
-                isScoot ? "rgba(110, 240, 220, 0.48)" : "rgba(215, 232, 255, 0.52)"
-            );
-            if (!useAlphaCutout) {
-                highResCones.push({
-                    x: fSc.x,
-                    y: fSc.y,
-                    angle: beamAng,
-                    len: beamLen * 0.92,
-                    spread: coneSpread * 0.88,
-                    baseHalfW: baseHalfWPx,
-                    col0: isScoot ? "rgba(180, 255, 240, 0.20)" : "rgba(255, 250, 220, 0.22)",
-                    col1: "rgba(180, 220, 255, 0.07)"
-                });
-            }
-
-            // Front Headlight Bulbs (Dual for cars, Single central bow searchlight for motorcycles & boats — zero array allocation!)
+            const fullBeamLen = (isBike ? 52 : (isScoot ? 86 : (v.isMotorcycle ? 142 : (v.driver === "PLAYER" ? 186 : 158)))) * pxScale;
             const headCount = (v.isMotorcycle || isWaterCraft) ? 1 : 2;
+            const perLampSpread = isBike ? 0.26 : (isScoot ? 0.20 : ((v.isMotorcycle || isWaterCraft) ? 0.22 : 0.23));
+            const perLampHalfW = (v.isMotorcycle || isWaterCraft) ? (2.2 * pxScale) : (3.1 * pxScale);
+
             for (let hi = 0; hi < headCount; hi++) {
                 const lat = headCount === 1 ? 0 : (hi === 0 ? -latSpread : latSpread);
+                const lampOut = (!isWaterCraft && !isBike && typeof v.getLampLiveOutput === "function")
+                    ? v.getLampLiveOutput(hi, this.time)
+                    : { brightness: 1.0, warmDrop: 0.0, skew: 0.0, state: 0 };
+                const lBr = lampOut.brightness;
+                if (lBr <= 0.04) continue; // Shattered or momentarily cut-out intermittent headlight emits ZERO light on that side!
+
                 const hx = v.x + cosA * frontDist - sinA * lat;
                 const hy = v.y + sinA * frontDist + cosA * lat;
                 const hSc = this.worldToScreen(hx, hy, vz);
-                addLightPool(hSc.x, hSc.y, ((v.isMotorcycle || isWaterCraft) ? 18 : 22) * pxScale, "rgba(255, 250, 225, 0.72)", "rgba(210, 230, 255, 0.24)");
+                const indivAng = beamAng + (lampOut.skew || 0);
+                const indivLen = fullBeamLen * (0.48 + 0.52 * lBr);
+                const isWarmDrop = (lampOut.warmDrop || 0) > 0.45;
+
+                const coneInner = isScoot
+                    ? (isWarmDrop ? "rgba(255, 224, 150, 0.72)" : "rgba(220, 255, 245, 0.96)")
+                    : (isWarmDrop ? "rgba(255, 206, 112, 0.74)" : "rgba(255, 250, 225, 0.96)");
+                const coneMid = isScoot
+                    ? (isWarmDrop ? "rgba(225, 165, 75, 0.30)" : "rgba(110, 240, 220, 0.48)")
+                    : (isWarmDrop ? "rgba(220, 142, 48, 0.32)" : "rgba(215, 232, 255, 0.48)");
+
+                addHeadlightCone(
+                    hSc.x,
+                    hSc.y,
+                    indivAng,
+                    indivLen,
+                    perLampSpread,
+                    perLampHalfW,
+                    coneInner,
+                    coneMid
+                );
+                if (!useAlphaCutout) {
+                    highResCones.push({
+                        x: hSc.x,
+                        y: hSc.y,
+                        angle: indivAng,
+                        len: indivLen * 0.92,
+                        spread: perLampSpread * 0.88,
+                        baseHalfW: perLampHalfW,
+                        col0: isWarmDrop ? "rgba(255, 205, 115, 0.16)" : (isScoot ? "rgba(180, 255, 240, 0.20)" : "rgba(255, 250, 220, 0.20)"),
+                        col1: isWarmDrop ? "rgba(210, 130, 45, 0.05)" : "rgba(180, 220, 255, 0.06)"
+                    });
+                }
+
+                addLightPool(
+                    hSc.x,
+                    hSc.y,
+                    ((v.isMotorcycle || isWaterCraft) ? 18 : 20) * pxScale * (0.55 + 0.45 * lBr),
+                    isWarmDrop ? "rgba(255, 205, 118, 0.62)" : "rgba(255, 250, 225, 0.72)",
+                    isWarmDrop ? "rgba(215, 140, 50, 0.20)" : "rgba(210, 230, 255, 0.24)"
+                );
                 highResFlares.push({
                     x: hSc.x,
                     y: hSc.y,
-                    r: ((v.isMotorcycle || isWaterCraft) ? 6.2 : 5.8) * pxScale,
-                    col: "rgba(255, 252, 230, 0.95)"
+                    r: ((v.isMotorcycle || isWaterCraft) ? 6.2 : 5.8) * pxScale * (0.55 + 0.45 * lBr),
+                    col: isWarmDrop ? "rgba(255, 210, 120, 0.88)" : "rgba(255, 252, 230, 0.95)"
                 });
             }
 
-            // Rear Red Taillights / Brake Lights (Land vehicles only — boats do not have red automotive brake lamps!)
-            if (!isWaterCraft) {
+            // Rear Red Taillights / Brake Lights (independent per-side RL/RR or central Moto RM!)
+            if (!isWaterCraft && !isBike) {
                 const isBraking =
                     (v.driver === "PLAYER" && (game.input.down || game.input.handbrake)) ||
                     v.aiState === "STOPPED_LIGHT";
-                const rxWorld = v.x + cosA * rearDist;
-                const ryWorld = v.y + sinA * rearDist;
-                const rSc = this.worldToScreen(rxWorld, ryWorld, vz);
-                addLightPool(
-                    rSc.x,
-                    rSc.y,
-                    (isBraking ? 34 : 22) * pxScale,
-                    isBraking ? "rgba(255, 40, 65, 0.88)" : "rgba(235, 30, 55, 0.58)",
-                    "rgba(180, 15, 35, 0.22)"
-                );
                 for (let ti = 0; ti < headCount; ti++) {
                     const lat = headCount === 1 ? 0 : (ti === 0 ? -latSpread : latSpread);
+                    const rSlot = headCount === 1 ? 2 : (2 + ti);
+                    const rOut = typeof v.getLampLiveOutput === "function"
+                        ? v.getLampLiveOutput(rSlot, this.time)
+                        : { brightness: 1.0, warmDrop: 0.0, skew: 0.0, state: 0 };
+                    const tBr = rOut.brightness;
+                    if (tBr <= 0.04) continue;
+
                     const tx = v.x + cosA * rearDist - sinA * lat;
                     const ty = v.y + sinA * rearDist + cosA * lat;
                     const tSc = this.worldToScreen(tx, ty, vz);
+                    addLightPool(
+                        tSc.x,
+                        tSc.y,
+                        (isBraking ? 25 : 16) * pxScale * (0.55 + 0.45 * tBr),
+                        isBraking ? "rgba(255, 40, 65, 0.84)" : "rgba(235, 30, 55, 0.54)",
+                        "rgba(180, 15, 35, 0.20)"
+                    );
                     highResFlares.push({
                         x: tSc.x,
                         y: tSc.y,
-                        r: (isBraking ? 5.5 : 4.2) * pxScale,
-                        col: isBraking ? "rgba(255, 45, 70, 0.96)" : "rgba(255, 30, 55, 0.78)"
+                        r: (isBraking ? 5.5 : 4.2) * pxScale * (0.55 + 0.45 * tBr),
+                        col: isBraking ? "rgba(255, 45, 70, 0.95)" : "rgba(255, 30, 55, 0.78)"
                     });
                 }
             }

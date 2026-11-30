@@ -1099,6 +1099,220 @@ class Vehicle {
         this.bombTimer = 0;
         this.bombTickSecond = 5;
         this.resellValue = spec.maxSpeed > 420 ? 500 : (spec.maxSpeed > 370 ? 350 : 200);
+
+        // Realistic Independent Per-Lamp Electrical & Optical Damage System:
+        // Slots: [0 = Front-Left / Moto Front, 1 = Front-Right, 2 = Rear-Left / Moto Rear, 3 = Rear-Right]
+        // States: 0 = INTACT, 1 = INTERMITTENT (loose wire flicker), 2 = DYING_DIM (warm voltage drop), 3 = SHATTERED (dead)
+        this.lampStates = [0, 0, 0, 0];
+        this.lampSkews = [0, 0];
+        this.lampSeeds = [
+            Math.random() * 43.0 + 1.7,
+            Math.random() * 43.0 + 14.9,
+            Math.random() * 43.0 + 28.3,
+            Math.random() * 43.0 + 39.1
+        ];
+        this._lampOutTmp = { brightness: 1.0, warmDrop: 0.0, skew: 0.0, state: 0 };
+    }
+
+    getLampStateMask() {
+        const ls = this.lampStates;
+        if (!ls) return 0;
+        return ((ls[0] & 3) | ((ls[1] & 3) << 2) | ((ls[2] & 3) << 4) | ((ls[3] & 3) << 6)) >>> 0;
+    }
+
+    applyLampStateMask(mask) {
+        if (!this.lampStates) this.lampStates = [0, 0, 0, 0];
+        const m = (mask | 0) & 0xff;
+        this.lampStates[0] = m & 3;
+        this.lampStates[1] = (m >> 2) & 3;
+        this.lampStates[2] = (m >> 4) & 3;
+        this.lampStates[3] = (m >> 6) & 3;
+    }
+
+    getLampLiveOutput(slotIdx = 0, timeSec = 0) {
+        const out = this._lampOutTmp || (this._lampOutTmp = { brightness: 1.0, warmDrop: 0.0, skew: 0.0, state: 0 });
+        const st = (this.lampStates && this.lampStates[slotIdx]) ? this.lampStates[slotIdx] : 0;
+        const skew = (slotIdx <= 1 && this.lampSkews) ? (this.lampSkews[slotIdx] || 0) : 0;
+        out.state = st;
+        out.skew = skew;
+        if (st === 0) {
+            out.brightness = 1.0;
+            out.warmDrop = 0.0;
+            return out;
+        }
+        if (st >= 3) {
+            out.brightness = 0.0;
+            out.warmDrop = 0.0;
+            out.skew = 0.0;
+            return out;
+        }
+        const seed = (this.lampSeeds && this.lampSeeds[slotIdx] !== undefined) ? this.lampSeeds[slotIdx] : (slotIdx * 13.7 + 3.1);
+        const spdVib = Math.min(0.26, Math.abs(this.speed || 0) * 0.0008);
+        if (st === 1) {
+            // Loose wire / cracked filament: irregular multi-harmonic electrical sputter + road-vibration cutouts!
+            const w = Math.sin(timeSec * 19.7 + seed) * Math.cos(timeSec * 7.9 + seed * 1.63) +
+                0.38 * Math.sin(timeSec * 34.3 + seed * 0.57) - spdVib;
+            if (w < -0.16) {
+                out.brightness = 0.0;
+                out.warmDrop = 0.0;
+            } else if (w < 0.22) {
+                out.brightness = 0.36;
+                out.warmDrop = 0.78;
+            } else {
+                out.brightness = 0.94;
+                out.warmDrop = 0.18;
+            }
+            return out;
+        }
+        // State 2: Failing ballast / voltage regulator -> warm amber low-beam that occasionally browns out
+        const dip = Math.sin(timeSec * 6.3 + seed * 1.2) * Math.sin(timeSec * 15.1 + seed * 0.4);
+        out.brightness = dip < -0.58 ? 0.06 : (0.38 + 0.10 * Math.max(0, dip));
+        out.warmDrop = 1.0;
+        return out;
+    }
+
+    applyLocalizedLampDamage(amount, localX, localY, isExplosive = false, gameRef = null) {
+        if (this.destroyed || this.crushesCars || this.isTank || this.waterOnly || this.specKey === "AIRBOAT" || this.specKey === "BMX_BIKE") {
+            return;
+        }
+        if (!this.lampStates) this.lampStates = [0, 0, 0, 0];
+        if (!this.lampSkews) this.lampSkews = [0, 0];
+        const g = gameRef || this._gameRef || (typeof window !== "undefined" ? window.game : null);
+        const cosA = Math.cos(this.angle || 0);
+        const sinA = Math.sin(this.angle || 0);
+        const hl = (this.w || 56) * 0.45;
+        const hw = (this.h || 24) * 0.30;
+        const frBias = (this.w * 0.5) / 3.0;
+        const isMotoLike = Boolean(this.isMotorcycle || this.specKey === "E_SCOOTER");
+
+        const rollSingleLamp = (slot, effAmt, isPrimaryCorner = true) => {
+            if (effAmt < 3.6 && !isExplosive) return;
+            const prev = this.lampStates[slot] || 0;
+            if (prev === 3) return; // Already shattered dead
+
+            const r = Math.random();
+            let next = prev;
+
+            if (prev === 0) {
+                if (isExplosive || effAmt >= 25.0) {
+                    // Massive smash: mostly shatters, sometimes shorts into violent flicker or dim glow
+                    next = r < 0.66 ? 3 : (r < 0.88 ? 1 : 2);
+                } else if (effAmt >= 11.5) {
+                    // Heavy corner crash: 20% miraculously survives intact (crooked!), 28% intermittent, 16% dying dim, 36% shattered!
+                    next = r < 0.20 ? 0 : (r < 0.48 ? 1 : (r < 0.64 ? 2 : 3));
+                } else {
+                    // Light-to-moderate fender/wall hit: 38% survives intact, 32% intermittent flicker, 17% dying dim, 13% shattered!
+                    next = r < 0.38 ? 0 : (r < 0.70 ? 1 : (r < 0.87 ? 2 : 3));
+                }
+                // Even if the bulb survives intact (or flickers), a dented front housing can knock the beam slightly cock-eyed!
+                if (slot <= 1 && next !== 3 && isPrimaryCorner && (effAmt >= 5.0 || Math.random() < 0.58)) {
+                    const skewDir = slot === 0 ? (Math.random() < 0.65 ? -1 : 1) : (Math.random() < 0.65 ? 1 : -1);
+                    this.lampSkews[slot] = Math.max(-0.24, Math.min(0.24, (this.lampSkews[slot] || 0) + skewDir * (0.07 + Math.random() * 0.10)));
+                }
+            } else {
+                // Already faulty (INTERMITTENT or DYING_DIM):
+                // 54% finishes shattering, 30% switches fault mode, 16% percussive jolt knocks the loose wire BACK ON!
+                if (isExplosive || effAmt >= 18.0) {
+                    next = r < 0.78 ? 3 : (prev === 1 ? 2 : 1);
+                } else if (r < 0.54) {
+                    next = 3;
+                } else if (r < 0.84) {
+                    next = prev === 1 ? 2 : 1;
+                } else {
+                    next = 0; // Percussive maintenance! Loose contact jolts back to life!
+                }
+            }
+
+            this.lampStates[slot] = next;
+            if (next === prev) return;
+
+            const isFront = slot <= 1;
+            const lat = isMotoLike ? 0 : (slot === 0 || slot === 2 ? -hw : hw);
+            const lxW = this.x + cosA * (isFront ? hl : -hl) - sinA * lat;
+            const lyW = this.y + sinA * (isFront ? hl : -hl) + cosA * lat;
+
+            if (next === 3 && g) {
+                const shardType = isFront ? "GLASS" : "TAIL_GLASS";
+                this.spawnDetachedCarPart(g, shardType, lxW, lyW, (this.angle || 0) + (isFront ? 0 : Math.PI) + (Math.random() - 0.5) * 0.7, 78 + effAmt * 1.2, 3.2, 3.2, 0.22, 1);
+                this.spawnDetachedCarPart(g, shardType, lxW, lyW, (this.angle || 0) + (isFront ? 0 : Math.PI) + (Math.random() - 0.5) * 0.9, 66 + effAmt, 2.6, 2.6, 0.18, 1);
+                const nearPlayer = (this.driver === "PLAYER") || (g.player && Math.hypot(lxW - g.player.x, lyW - g.player.y) < 480);
+                if (nearPlayer && g.audio && typeof g.audio.playGlassSmash === "function") {
+                    g.audio.playGlassSmash();
+                }
+            }
+
+            if (this.driver === "PLAYER" && g && typeof g.addFloatingText === "function") {
+                const nowMs = typeof performance !== "undefined" ? performance.now() : 0;
+                if (nowMs - (this._lastLampFeedbackMs || 0) > 1500) {
+                    this._lastLampFeedbackMs = nowMs;
+                    const sideLbl = isMotoLike ? (isFront ? "HEADLAMP" : "TAILLIGHT") : (slot === 0 ? "LEFT HEADLIGHT" : (slot === 1 ? "RIGHT HEADLIGHT" : (slot === 2 ? "LEFT TAILLIGHT" : "RIGHT TAILLIGHT")));
+                    if (next === 3) {
+                        g.addFloatingText(lxW, lyW - 22, `💡 ${sideLbl} SMASHED!`, isFront ? "#facc15" : "#fb7185");
+                    } else if (next === 1) {
+                        g.addFloatingText(lxW, lyW - 22, `⚡ ${sideLbl} FLICKERING!`, "#38bdf8");
+                    } else if (next === 2) {
+                        g.addFloatingText(lxW, lyW - 22, `🔅 ${sideLbl} FAILING!`, "#fb923c");
+                    } else if (next === 0 && prev > 0) {
+                        g.addFloatingText(lxW, lyW - 22, `⚡ ${sideLbl} JOLTED BACK ON!`, "#39ff14");
+                    }
+                }
+            }
+        };
+
+        if (isExplosive) {
+            rollSingleLamp(0, amount + 18, true);
+            if (!isMotoLike) rollSingleLamp(1, amount + 18, true);
+            rollSingleLamp(2, amount + 18, true);
+            if (!isMotoLike) rollSingleLamp(3, amount + 18, true);
+            return;
+        }
+
+        if (isMotoLike) {
+            if (localX >= -frBias * 0.65) {
+                rollSingleLamp(0, amount, true);
+            }
+            if (localX <= frBias * 0.45) {
+                rollSingleLamp(2, localX < 0 ? amount : amount * 0.55, localX < 0);
+            }
+            return;
+        }
+
+        // 4-Wheeler Localized Corner & Fender-Harness Routing:
+        if (localX > frBias * 0.55) {
+            // Front impact: strictly isolate Left vs Right corner unless dead-center heavy smash!
+            const hitLeft = localY <= hw * 0.26;
+            const hitRight = localY >= -hw * 0.26;
+            if (hitLeft && !hitRight) {
+                rollSingleLamp(0, amount, true);
+                if (amount >= 24.0 && Math.random() < 0.28) rollSingleLamp(1, amount * 0.42, false);
+            } else if (hitRight && !hitLeft) {
+                rollSingleLamp(1, amount, true);
+                if (amount >= 24.0 && Math.random() < 0.28) rollSingleLamp(0, amount * 0.42, false);
+            } else {
+                // Dead-center nose hit: each side rolls independently so one headlight can break while the other flickers or survives!
+                rollSingleLamp(0, amount * (0.78 + Math.random() * 0.34), true);
+                rollSingleLamp(1, amount * (0.78 + Math.random() * 0.34), true);
+            }
+        } else if (localX < -frBias * 0.55) {
+            const hitLeft = localY <= hw * 0.26;
+            const hitRight = localY >= -hw * 0.26;
+            if (hitLeft && !hitRight) {
+                rollSingleLamp(2, amount, true);
+            } else if (hitRight && !hitLeft) {
+                rollSingleLamp(3, amount, true);
+            } else {
+                rollSingleLamp(2, amount * (0.78 + Math.random() * 0.34), true);
+                rollSingleLamp(3, amount * (0.78 + Math.random() * 0.34), true);
+            }
+        } else if (amount >= 8.0) {
+            // Side / Fender T-bone jar: can rattle the wiring on the struck side into intermittent flicker!
+            const sideFrontSlot = localY < 0 ? 0 : 1;
+            if (localX >= -2.0) {
+                rollSingleLamp(sideFrontSlot, amount * 0.56, false);
+            } else {
+                rollSingleLamp(localY < 0 ? 2 : 3, amount * 0.52, false);
+            }
+        }
     }
 
     /* ========================================================================
@@ -1440,6 +1654,12 @@ class Vehicle {
                 const by = hitY !== undefined ? hitY : this.y;
                 this.spawnDetachedCarPart(g, "TRIM", bx, by, Math.random() * 6.28, 72, 4.2, 2.2, 0.22, 1);
             }
+            if (this.specKey === "E_SCOOTER" && amount >= 4.5) {
+                const cosSc = Math.cos(this.angle || 0), sinSc = Math.sin(this.angle || 0);
+                const lxSc = hitX !== undefined ? ((hitX - this.x) * cosSc + (hitY - this.y) * sinSc) : 8;
+                const lySc = hitX !== undefined ? (-(hitX - this.x) * sinSc + (hitY - this.y) * cosSc) : 0;
+                this.applyLocalizedLampDamage(amount, lxSc, lySc, isExplosive, g);
+            }
             if (!isExplosive && amount < 38) {
                 this.hp = Math.max(15, this.hp - amount * 0.35);
                 return;
@@ -1505,6 +1725,11 @@ class Vehicle {
         if (this.hp < this.maxHp * 0.56) {
             this.heavyDented = true;
             this.damageDeltaBits |= (1 << CAR_DAMAGE_DELTA.WS);
+        }
+
+        // Localized, non-repetitive per-lamp electrical/optical damage (survives crooked, flickers intermittently, dims amber, or shatters one-eyed!)
+        if (amount >= 3.8 || isExplosive) {
+            this.applyLocalizedLampDamage(amount, localX, localY, isExplosive, g);
         }
 
         // Progressive 3D Detachable Car Parts, Shattered Glass & Trim Debris on Impact!
@@ -1679,6 +1904,16 @@ class Vehicle {
         this.laidDownSpin = 0;
         this.wobbleTimer = 0;
         this.lastImpactTier = 0;
+        if (this.lampStates) {
+            this.lampStates[0] = 0;
+            this.lampStates[1] = 0;
+            this.lampStates[2] = 0;
+            this.lampStates[3] = 0;
+        }
+        if (this.lampSkews) {
+            this.lampSkews[0] = 0;
+            this.lampSkews[1] = 0;
+        }
     }
 
     normalizeAngle(a) {
@@ -6005,6 +6240,14 @@ class Vehicle {
             const bSide = this.hangingBumperSide || 1;
             const sx = this.x + Math.cos(this.angle) * ((this.w || 58) * 0.46 * dragSign) - Math.sin(this.angle) * ((this.h || 26) * 0.40 * bSide);
             const sy = this.y + Math.sin(this.angle) * ((this.w || 58) * 0.46 * dragSign) + Math.cos(this.angle) * ((this.h || 26) * 0.40 * bSide);
+            game.spawnParticle(sx, sy, "SPARK");
+        }
+        // Shorting intermittent headlight wiring occasionally pops a tiny electrical arc spark when driven!
+        if (this.driver === "PLAYER" && this.lampStates && (this.lampStates[0] === 1 || this.lampStates[1] === 1) && game && typeof game.spawnParticle === "function" && Math.random() < 0.024) {
+            const shortSlot = (this.lampStates[0] === 1 && this.lampStates[1] === 1) ? (Math.random() < 0.5 ? 0 : 1) : (this.lampStates[0] === 1 ? 0 : 1);
+            const latShort = (this.isMotorcycle || this.specKey === "E_SCOOTER") ? 0 : ((shortSlot === 0 ? -1 : 1) * (this.h || 24) * 0.30);
+            const sx = this.x + Math.cos(this.angle) * ((this.w || 48) * 0.45) - Math.sin(this.angle) * latShort;
+            const sy = this.y + Math.sin(this.angle) * ((this.w || 48) * 0.45) + Math.cos(this.angle) * latShort;
             game.spawnParticle(sx, sy, "SPARK");
         }
         if (typeof map.getHeightAtPixel === "function") {

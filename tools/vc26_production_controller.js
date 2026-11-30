@@ -3880,9 +3880,90 @@ function runSimulations() {
         console.log("");
     }
 
+    // -------------------------------------------------------------------------
+    // SCENARIO 60: Realistic Non-Repetitive Per-Lamp Headlight & Taillight Damage (Cars & Motorcycles)
+    // -------------------------------------------------------------------------
+    console.log("── SCENARIO 60: Realistic Non-Repetitive Per-Lamp Headlight & Taillight Damage (One-Eyed, Intermittent, Dim & Surviving) ──");
+    {
+        const { g: g60, sandbox: sb60 } = createGameInstance(cmpBuf);
+        g60.vehicles.length = 0;
+
+        // 1. Sample 80 identical Front-Left corner impacts (amount=9.5, localX=+20, localY=-10) across fresh sedans:
+        //    - Right Headlight (slot 1) & Rear Taillights (slots 2, 3) MUST remain 100% untouched ("voiture borgne" isolation!)
+        //    - Left Headlight (slot 0) MUST exhibit ALL 4 realistic non-repetitive outcomes:
+        //      0=INTACT (surviving on dented fender!), 1=INTERMITTENT (flicker), 2=DYING_DIM (voltage drop), 3=SHATTERED (dead)
+        const stateCounts = [0, 0, 0, 0];
+        let rightOrRearTouched = 0;
+        let skewedSurvivors = 0;
+        for (let k = 0; k < 80; k++) {
+            const c = sb60.makeVeh(`lamp_car_${k}`, "CHALLENGER_RT", 445.5 * 64, 250.0 * 64, 0);
+            // Hit strictly on Front-Left corner (x + 22, y - 11 when angle = 0)
+            c.receiveImpactDamage(9.5, c.x + 22, c.y - 11, false, g60);
+            stateCounts[c.lampStates[0]]++;
+            if (c.lampStates[1] !== 0 || c.lampStates[2] !== 0 || c.lampStates[3] !== 0) {
+                rightOrRearTouched++;
+            }
+            if (c.lampStates[0] === 0 && Math.abs(c.lampSkews[0] || 0) > 0.01) {
+                skewedSurvivors++;
+            }
+        }
+        assert(
+            rightOrRearTouched === 0 && stateCounts[0] >= 8 && stateCounts[1] >= 8 && stateCounts[2] >= 4 && stateCounts[3] >= 3 && skewedSurvivors >= 3,
+            `Front-Left corner hits strictly isolate FL lamp (otherLampsTouched=${rightOrRearTouched}) & produce non-repetitive states: Intact=${stateCounts[0]} (skewed=${skewedSurvivors}), Intermittent=${stateCounts[1]}, Dim=${stateCounts[2]}, Shattered=${stateCounts[3]}`
+        );
+
+        // 2. Verify live temporal output of each state (One-eyed dead=0, Intact=1, Intermittent flickers between off & bright, Dim warmDrop=1)
+        const testCar = sb60.makeVeh("lamp_live_car", "MINT_STALLION", 445.5 * 64, 251.0 * 64, 0);
+        testCar.driver = "PLAYER";
+        testCar.lampStates = [1, 0, 3, 2]; // FL=Intermittent, FR=Intact, RL=Shattered, RR=DyingDim
+        let minFl = 1.0, maxFl = 0.0;
+        for (let ms = 0; ms < 60; ms++) {
+            const outFl = testCar.getLampLiveOutput(0, ms * 0.05);
+            if (outFl.brightness < minFl) minFl = outFl.brightness;
+            if (outFl.brightness > maxFl) maxFl = outFl.brightness;
+        }
+        const outFr = testCar.getLampLiveOutput(1, 1.0).brightness;
+        const outRl = testCar.getLampLiveOutput(2, 1.0).brightness;
+        const outRrObj = testCar.getLampLiveOutput(3, 1.0);
+        assert(
+            minFl === 0 && maxFl > 0.85 && outFr === 1.0 && outRl === 0.0 && outRrObj.warmDrop === 1.0 && outRrObj.brightness > 0 && outRrObj.brightness < 0.6,
+            `Live electrical output verified: Intermittent FL flickers (${minFl.toFixed(2)}..${maxFl.toFixed(2)}), Intact FR=${outFr.toFixed(2)}, Shattered RL=${outRl.toFixed(2)}, Dying RR=${outRrObj.brightness.toFixed(2)} (warmDrop=${outRrObj.warmDrop})`
+        );
+
+        // 3. Verify Motorcycle non-repetitive headlamp outcomes + 8-bit net mask roundtrip + Pay 'n' Spray resetDamage() + Night Lighting pass
+        const motoStates = new Set();
+        for (let m = 0; m < 45; m++) {
+            const mb = sb60.makeVeh(`lamp_moto_${m}`, "SUPERBIKE", 445.5 * 64, 252.0 * 64, 0);
+            mb.receiveImpactDamage(11.0, mb.x + 16, mb.y, false, g60);
+            motoStates.add(mb.lampStates[0]);
+        }
+        const packed = testCar.getLampStateMask();
+        const cloneCar = sb60.makeVeh("lamp_clone", "MINT_STALLION", 445.5 * 64, 253.0 * 64, 0);
+        cloneCar.applyLampStateMask(packed);
+        const maskMatch = cloneCar.lampStates[0] === 1 && cloneCar.lampStates[1] === 0 && cloneCar.lampStates[2] === 3 && cloneCar.lampStates[3] === 2;
+
+        g60.vehicles.push(testCar);
+        g60.renderer.nightFactor = 0.92;
+        const mockCtx = sb60.document.createElement("canvas").getContext("2d");
+        let nightRenderOk = true;
+        try {
+            g60.renderer.renderNightLighting(mockCtx, g60);
+        } catch (err) {
+            nightRenderOk = false;
+            console.error("renderNightLighting error:", err);
+        }
+        testCar.resetDamage();
+        const repairedClean = testCar.getLampStateMask() === 0 && testCar.lampSkews[0] === 0 && testCar.lampSkews[1] === 0;
+        assert(
+            motoStates.size >= 3 && maskMatch && nightRenderOk && repairedClean,
+            `Motorcycle headlamp rolls varied states (${motoStates.size} distinct), 8-bit net mask=${packed}, renderNightLighting=${nightRenderOk}, & Pay 'n' Spray repair=${repairedClean}`
+        );
+        console.log("");
+    }
+
     console.log("================================================================================");
     if (allPassed) {
-        console.log("  🎉 ALL 59 FULL-GAME 200-LOOP AUDIT, VIOLENT MOTORCYCLE IMPACT/RAGDOLL, INTERIOR ENGINE 3.0, TOW CLEARANCE, CAR AI, FLUIDITY & MMO SCENARIOS PASSED 100%!");
+        console.log("  🎉 ALL 60 FULL-GAME 200-LOOP AUDIT, REALISTIC PER-LAMP LIGHTING DAMAGE, 4-TIER MOTO CRASH, INTERIOR ENGINE 3.0 & MMO SCENARIOS PASSED 100%!");
         console.log("================================================================================");
         process.exit(0);
     } else {
