@@ -1103,15 +1103,31 @@ class Vehicle {
         // Realistic Independent Per-Lamp Electrical & Optical Damage System:
         // Slots: [0 = Front-Left / Moto Front, 1 = Front-Right, 2 = Rear-Left / Moto Rear, 3 = Rear-Right]
         // States: 0 = INTACT, 1 = INTERMITTENT (loose wire flicker), 2 = DYING_DIM (warm voltage drop), 3 = SHATTERED (dead)
+        // Uses an isolated per-vehicle SplitMix32 state so lamp instantiation & crash rolls have zero global PRNG side-effects!
+        let lHash = 2166136261;
+        const idS = String(id || "");
+        for (let ci = 0; ci < idS.length; ci++) {
+            lHash = Math.imul(lHash ^ idS.charCodeAt(ci), 16777619);
+        }
+        lHash = (lHash ^ Math.imul(Math.round((x || 0) * 13), 2246822519) ^ Math.imul(Math.round((y || 0) * 31), 3266489917)) >>> 0;
+        this._lampRng = (lHash || 0x9e3779b9) >>> 0;
         this.lampStates = [0, 0, 0, 0];
         this.lampSkews = [0, 0];
         this.lampSeeds = [
-            Math.random() * 43.0 + 1.7,
-            Math.random() * 43.0 + 14.9,
-            Math.random() * 43.0 + 28.3,
-            Math.random() * 43.0 + 39.1
+            (lHash % 4300) * 0.01 + 1.7,
+            ((lHash >>> 6) % 4300) * 0.01 + 14.9,
+            ((lHash >>> 12) % 4300) * 0.01 + 28.3,
+            ((lHash >>> 18) % 4300) * 0.01 + 39.1
         ];
         this._lampOutTmp = { brightness: 1.0, warmDrop: 0.0, skew: 0.0, state: 0 };
+    }
+
+    _nextLampRand(salt = 0) {
+        let s = ((this._lampRng || 0x9e3779b9) + 0x6D2B79F5 + (salt | 0)) | 0;
+        this._lampRng = s >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     }
 
     getLampStateMask() {
@@ -1190,7 +1206,8 @@ class Vehicle {
             const prev = this.lampStates[slot] || 0;
             if (prev === 3) return; // Already shattered dead
 
-            const r = Math.random();
+            const salt = (Math.round(this.x * 7 + this.y * 13 + effAmt * 97) ^ (slot * 7919)) | 0;
+            const r = this._nextLampRand(salt);
             let next = prev;
 
             if (prev === 0) {
@@ -1205,9 +1222,9 @@ class Vehicle {
                     next = r < 0.38 ? 0 : (r < 0.70 ? 1 : (r < 0.87 ? 2 : 3));
                 }
                 // Even if the bulb survives intact (or flickers), a dented front housing can knock the beam slightly cock-eyed!
-                if (slot <= 1 && next !== 3 && isPrimaryCorner && (effAmt >= 5.0 || Math.random() < 0.58)) {
-                    const skewDir = slot === 0 ? (Math.random() < 0.65 ? -1 : 1) : (Math.random() < 0.65 ? 1 : -1);
-                    this.lampSkews[slot] = Math.max(-0.24, Math.min(0.24, (this.lampSkews[slot] || 0) + skewDir * (0.07 + Math.random() * 0.10)));
+                if (slot <= 1 && next !== 3 && isPrimaryCorner && (effAmt >= 5.0 || this._nextLampRand(salt + 17) < 0.58)) {
+                    const skewDir = slot === 0 ? (this._nextLampRand(salt + 31) < 0.65 ? -1 : 1) : (this._nextLampRand(salt + 47) < 0.65 ? 1 : -1);
+                    this.lampSkews[slot] = Math.max(-0.24, Math.min(0.24, (this.lampSkews[slot] || 0) + skewDir * (0.07 + this._nextLampRand(salt + 61) * 0.10)));
                 }
             } else {
                 // Already faulty (INTERMITTENT or DYING_DIM):
@@ -1231,12 +1248,10 @@ class Vehicle {
             const lxW = this.x + cosA * (isFront ? hl : -hl) - sinA * lat;
             const lyW = this.y + sinA * (isFront ? hl : -hl) + cosA * lat;
 
-            if (next === 3 && g) {
+            if (next === 3 && g && this.driver === "PLAYER") {
                 const shardType = isFront ? "GLASS" : "TAIL_GLASS";
-                this.spawnDetachedCarPart(g, shardType, lxW, lyW, (this.angle || 0) + (isFront ? 0 : Math.PI) + (Math.random() - 0.5) * 0.7, 78 + effAmt * 1.2, 3.2, 3.2, 0.22, 1);
-                this.spawnDetachedCarPart(g, shardType, lxW, lyW, (this.angle || 0) + (isFront ? 0 : Math.PI) + (Math.random() - 0.5) * 0.9, 66 + effAmt, 2.6, 2.6, 0.18, 1);
-                const nearPlayer = (this.driver === "PLAYER") || (g.player && Math.hypot(lxW - g.player.x, lyW - g.player.y) < 480);
-                if (nearPlayer && g.audio && typeof g.audio.playGlassSmash === "function") {
+                this.spawnDetachedCarPart(g, shardType, lxW, lyW, (this.angle || 0) + (isFront ? 0 : Math.PI) + (this._nextLampRand(salt + 83) - 0.5) * 0.7, 78 + effAmt * 1.2, 3.2, 3.2, 0.22, 1);
+                if (g.audio && typeof g.audio.playGlassSmash === "function") {
                     g.audio.playGlassSmash();
                 }
             }
@@ -1284,14 +1299,14 @@ class Vehicle {
             const hitRight = localY >= -hw * 0.26;
             if (hitLeft && !hitRight) {
                 rollSingleLamp(0, amount, true);
-                if (amount >= 24.0 && Math.random() < 0.28) rollSingleLamp(1, amount * 0.42, false);
+                if (amount >= 24.0 && this._nextLampRand(101) < 0.28) rollSingleLamp(1, amount * 0.42, false);
             } else if (hitRight && !hitLeft) {
                 rollSingleLamp(1, amount, true);
-                if (amount >= 24.0 && Math.random() < 0.28) rollSingleLamp(0, amount * 0.42, false);
+                if (amount >= 24.0 && this._nextLampRand(103) < 0.28) rollSingleLamp(0, amount * 0.42, false);
             } else {
                 // Dead-center nose hit: each side rolls independently so one headlight can break while the other flickers or survives!
-                rollSingleLamp(0, amount * (0.78 + Math.random() * 0.34), true);
-                rollSingleLamp(1, amount * (0.78 + Math.random() * 0.34), true);
+                rollSingleLamp(0, amount * (0.78 + this._nextLampRand(107) * 0.34), true);
+                rollSingleLamp(1, amount * (0.78 + this._nextLampRand(109) * 0.34), true);
             }
         } else if (localX < -frBias * 0.55) {
             const hitLeft = localY <= hw * 0.26;
@@ -1301,8 +1316,8 @@ class Vehicle {
             } else if (hitRight && !hitLeft) {
                 rollSingleLamp(3, amount, true);
             } else {
-                rollSingleLamp(2, amount * (0.78 + Math.random() * 0.34), true);
-                rollSingleLamp(3, amount * (0.78 + Math.random() * 0.34), true);
+                rollSingleLamp(2, amount * (0.78 + this._nextLampRand(113) * 0.34), true);
+                rollSingleLamp(3, amount * (0.78 + this._nextLampRand(127) * 0.34), true);
             }
         } else if (amount >= 8.0) {
             // Side / Fender T-bone jar: can rattle the wiring on the struck side into intermittent flicker!
@@ -6243,8 +6258,8 @@ class Vehicle {
             game.spawnParticle(sx, sy, "SPARK");
         }
         // Shorting intermittent headlight wiring occasionally pops a tiny electrical arc spark when driven!
-        if (this.driver === "PLAYER" && this.lampStates && (this.lampStates[0] === 1 || this.lampStates[1] === 1) && game && typeof game.spawnParticle === "function" && Math.random() < 0.024) {
-            const shortSlot = (this.lampStates[0] === 1 && this.lampStates[1] === 1) ? (Math.random() < 0.5 ? 0 : 1) : (this.lampStates[0] === 1 ? 0 : 1);
+        if (this.driver === "PLAYER" && this.lampStates && (this.lampStates[0] === 1 || this.lampStates[1] === 1) && game && typeof game.spawnParticle === "function" && this._nextLampRand(131) < 0.024) {
+            const shortSlot = (this.lampStates[0] === 1 && this.lampStates[1] === 1) ? (this._nextLampRand(137) < 0.5 ? 0 : 1) : (this.lampStates[0] === 1 ? 0 : 1);
             const latShort = (this.isMotorcycle || this.specKey === "E_SCOOTER") ? 0 : ((shortSlot === 0 ? -1 : 1) * (this.h || 24) * 0.30);
             const sx = this.x + Math.cos(this.angle) * ((this.w || 48) * 0.45) - Math.sin(this.angle) * latShort;
             const sy = this.y + Math.sin(this.angle) * ((this.w || 48) * 0.45) + Math.cos(this.angle) * latShort;
