@@ -6868,6 +6868,12 @@ class RetroRenderer {
         }
     }
 
+    triggerWorldShake(mag = 6.5, duration = 0.28) {
+        this.worldShakeMag = Math.max(this.worldShakeMag || 0, mag);
+        this.worldShakeTimer = Math.max(this.worldShakeTimer || 0, duration);
+        this.worldShakeDuration = Math.max(0.08, this.worldShakeTimer);
+    }
+
     resize() {
         let w = Math.max(1, Math.min(2560, window.innerWidth || 800));
         let h = Math.max(1, Math.min(1600, window.innerHeight || 600));
@@ -8468,7 +8474,20 @@ class RetroRenderer {
             // Smooth velocity zoom-out when driving fast (FollowCameraController.cpp mStartupSpeedMax)
             const rawSpeedZoom = curVeh ? Math.min(1.6, Math.abs(curVeh.speed) / 260.0) : 0.0;
             this._camSpeedZoom = (this._camSpeedZoom || 0) + (rawSpeedZoom - (this._camSpeedZoom || 0)) * (1.0 - Math.exp(-5.0 * dt));
+            let wShakeX = 0, wShakeY = 0;
+            if ((this.worldShakeTimer || 0) > 0) {
+                this.worldShakeTimer = Math.max(0, this.worldShakeTimer - dt);
+                const sFrac = Math.min(1.0, this.worldShakeTimer / (this.worldShakeDuration || 0.28));
+                const sMag = (this.worldShakeMag || 6.0) * sFrac;
+                wShakeX = Math.sin(this.time * 74.0) * sMag;
+                wShakeY = Math.cos(this.time * 61.0) * sMag;
+                if (this.worldShakeTimer <= 0) this.worldShakeMag = 0;
+            }
+            this.camX += wShakeX;
+            this.camY += wShakeY;
             effectiveViewProj = this.computeViewProjMatrixWithSpeed(this._camSpeedZoom);
+            this.camX -= wShakeX;
+            this.camY -= wShakeY;
         }
 
         const ctx = this.ctx;
@@ -11566,7 +11585,12 @@ class RetroRenderer {
             const thisPedScale = isChildPed ? (pedScale * 0.74) : pedScale;
 
             let frameIdx;
-            if ((ped.stunnedTimer || 0) > 0) {
+            if ((ped.ragdollTimer || 0) > 0) {
+                // Airborne flailing ejection (91..96) -> asphalt tumble (38..41)
+                frameIdx = (ped.ragdollZ || 0) > 0.03
+                    ? (91 + (Math.floor(this.time * 18 + (ped.animSeed || 0) * 7) % 6))
+                    : (38 + Math.min(3, Math.floor((1.0 - ped.ragdollTimer / (ped.ragdollMaxTimer || 0.7)) * 4)));
+            } else if ((ped.stunnedTimer || 0) > 0) {
                 // Authentic GTA 1 fall_long / stunned frames (38..41)
                 const prog = Math.max(0, Math.min(1, 1.0 - ped.stunnedTimer / 1.2));
                 frameIdx = 38 + Math.min(3, Math.floor(prog * 4));
@@ -11713,7 +11737,15 @@ class RetroRenderer {
             } else {
                 const drawPedX = ped.x + skateSwayX;
                 const drawPedY = ped.y + skateSwayY;
-                this.batchPedSprite3D(pedType, frameIdx, drawPedX, drawPedY, pz, ped.angle, thisPedScale, (ped.muzzleTimer || 0) > 0, pedDrawOrder, pr, pg, pb);
+                const ragZ = (ped.ragdollTimer || 0) > 0 ? Math.max(0, ped.ragdollZ || 0) : 0;
+                if ((ped.ragdollTimer || 0) > 0 && ragZ > 0.01) {
+                    const shDist = 3.5 + ragZ * 24.0;
+                    const shSz = Math.max(8.0, 14.0 - ragZ * 10.0);
+                    this.pushSolidQuad3D(drawPedX + sunCos * shDist, drawPedY + sunSin * shDist, pz - 0.022, shSz, shSz * 0.72, ped.angle, 0.02, 0.03, 0.06, 0.44, SPRITE_DRAW_ORDER.TIRE_MARKS);
+                }
+                const effPedOrder = (ped.ragdollTimer || 0) > 0 ? SPRITE_DRAW_ORDER.JUMPING_PEDESTRIAN : pedDrawOrder;
+                const effPedScale = thisPedScale * (1.0 + ragZ * 0.28);
+                this.batchPedSprite3D(pedType, frameIdx, drawPedX, drawPedY, pz + ragZ, ped.angle, effPedScale, (ped.muzzleTimer || 0) > 0, effPedOrder, pr, pg, pb);
                 if (!ped.dead && (ped.calling911Timer || 0) > 0) {
                     const phCos = Math.cos(ped.angle);
                     const phSin = Math.sin(ped.angle);
@@ -12158,7 +12190,7 @@ class RetroRenderer {
         if (!p.inVehicle && !game.activeInterior) {
             const baseZ = this.getEntityZ(p, 0.05);
             const jumpZ = p.jumpZOffset || 0;
-            const isJumpingOrSliding = jumpZ > 0.02 || (p.slideCarTimer || 0) > 0;
+            const isJumpingOrSliding = jumpZ > 0.02 || (p.slideCarTimer || 0) > 0 || (p.ragdollTimer || 0) > 0;
 
             if (p.dead && p.deathType !== "POLICE") {
                 const corpseZ = this.getEntityZ(p, 0.025);
@@ -12266,7 +12298,20 @@ class RetroRenderer {
                 );
             } else {
                 let frameIdx;
-                if ((p.slideCarTimer || 0) > 0) {
+                if ((p.ragdollTimer || 0) > 0) {
+                    // Highside motorcycle ejection: mid-air ragdoll flail (91..96) -> asphalt tumble (38..41)
+                    frameIdx = (p.ragdollZ || 0) > 0.03
+                        ? (91 + (Math.floor(this.time * 18) % 6))
+                        : (38 + Math.min(3, Math.floor((1.0 - p.ragdollTimer / (p.ragdollMaxTimer || 0.7)) * 4)));
+                    if (jumpZ > 0.015) {
+                        const shDist = 3.8 + jumpZ * 24.0;
+                        const shSz = Math.max(9.0, 15.0 - jumpZ * 10.0);
+                        this.pushSolidQuad3D(p.x + sunCos * shDist, p.y + sunSin * shDist, baseZ - 0.022, shSz, shSz * 0.72, p.angle || 0, 0.02, 0.03, 0.06, 0.46, SPRITE_DRAW_ORDER.TIRE_MARKS);
+                    }
+                } else if ((p.stunnedTimer || 0) > 0) {
+                    const prog = Math.max(0, Math.min(1, 1.0 - p.stunnedTimer / 0.68));
+                    frameIdx = 38 + Math.min(3, Math.floor(prog * 4));
+                } else if ((p.slideCarTimer || 0) > 0) {
                     // Authentic GTA 1 jump_onto_car / slide_on_car frames (91..96)
                     const prog = Math.max(0, Math.min(1, 1.0 - p.slideCarTimer / 0.42));
                     frameIdx = 91 + Math.min(5, Math.floor(prog * 6));
@@ -12364,6 +12409,7 @@ class RetroRenderer {
                     }
                 }
 
+                const ragScaleMul = (p.ragdollTimer || 0) > 0 ? (1.0 + jumpZ * 0.28) : 1.0;
                 this.batchPedSprite3D(
                     p.pedType || "lucia",
                     frameIdx,
@@ -12371,7 +12417,7 @@ class RetroRenderer {
                     drawPy,
                     baseZ + jumpZ,
                     drawAng,
-                    pedScale * pCharScale,
+                    pedScale * pCharScale * ragScaleMul,
                     (p.muzzleTimer || 0) > 0,
                     isJumpingOrSliding ? SPRITE_DRAW_ORDER.JUMPING_PEDESTRIAN : SPRITE_DRAW_ORDER.PEDESTRIAN
                 );
@@ -12490,19 +12536,37 @@ class RetroRenderer {
             //  handlebars, rounded fenders & boats never show a wide rectangular slab underneath!)
             const shAlpha = airZ > 0.05 ? 0.56 : Math.max(0.38, sunShadowAlpha * 1.24);
             if (mapInfo.isMotorcycle) {
-                const motoShOff = 3.4 + airZ * 20.0;
+                const isLaidDownMoto = Boolean(v.laidDown && !v.destroyed && !v.driver);
+                const motoShOff = isLaidDownMoto ? 1.15 : (3.4 + airZ * 20.0);
+                if (isLaidDownMoto) {
+                    // Dark scuffed asphalt / oil-scrape patch beneath knocked-over motorcycle
+                    const lSide = v.laidDownSide || 1;
+                    this.pushSolidQuad3D(
+                        v.x - sinA * 2.5 * lSide,
+                        v.y + cosA * 2.5 * lSide,
+                        vz - 0.027,
+                        (v.w || 38) * 0.78,
+                        14.5,
+                        renderAngle + lSide * 0.14,
+                        0.03,
+                        0.04,
+                        0.06,
+                        0.48,
+                        SPRITE_DRAW_ORDER.TIRE_MARKS
+                    );
+                }
                 this.pushAtlasSprite3D(
                     rect,
                     v.x + sunCos * motoShOff,
                     v.y + sunSin * motoShOff,
                     vz - 0.025,
                     rot,
-                    baseVehScale,
+                    isLaidDownMoto ? (baseVehScale * 1.06) : baseVehScale,
                     SPRITE_DRAW_ORDER.TIRE_MARKS,
                     0.02,
                     0.03,
                     0.06,
-                    shAlpha,
+                    isLaidDownMoto ? Math.min(0.68, shAlpha * 1.25) : shAlpha,
                     0
                 );
                 if (!v.destroyed && v.driver) {
@@ -12632,7 +12696,10 @@ class RetroRenderer {
             const stuntPitch = (v.stuntAirTimer || 0) > 0
                 ? (((v.stuntAirTimer / (v.stuntMaxTime || 1.15)) - 0.5) * 0.24)
                 : 0;
-            const totalPitchZ = isWaterCraft ? 0 : (v._conformPitch + wheeliePitch + stuntPitch);
+            const laidDownPitch = (mapInfo.isMotorcycle && v.laidDown && !v.destroyed && !v.driver)
+                ? ((v.laidDownSide || 1) * 0.065)
+                : 0;
+            const totalPitchZ = isWaterCraft ? 0 : (v._conformPitch + wheeliePitch + stuntPitch + laidDownPitch);
 
             // Car body sprite with GTA 2 live rotation-aware solar clearcoat specular sheen + 3D building cast shadow response!
             let rawDayShade = 0;
@@ -12664,7 +12731,20 @@ class RetroRenderer {
             if (rect._bodyRGB) {
                 v._bodyRGB = rect._bodyRGB;
             }
-            this.pushAtlasSprite3D(rect, v.x, v.y, vz + airZ, rot, vScale, vDrawOrder, vTintR, vTintG, vTintB, 1, totalPitchZ);
+            const isLaidDownRender = Boolean(mapInfo.isMotorcycle && v.laidDown && !v.destroyed && !v.driver);
+            const effVz = isLaidDownRender ? (vz - 0.032) : (vz + airZ);
+            const effScale = isLaidDownRender ? (vScale * 1.08) : vScale;
+            if (isLaidDownRender) {
+                // Sideways-tipped chrome handlebar & exposed side-tire silhouette cue so fallen bikes read unmistakably laid-over!
+                const lSide = v.laidDownSide || 1;
+                const barX = v.x + cosA * 10.5 - sinA * 5.8 * lSide;
+                const barY = v.y + sinA * 10.5 + cosA * 5.8 * lSide;
+                this.pushSolidQuad3D(barX, barY, effVz + 0.004, 2.4, 9.2, renderAngle + 0.35 * lSide, 0.82, 0.86, 0.92, 0.92, vDrawOrder);
+                vTintR *= 0.94;
+                vTintG *= 0.94;
+                vTintB *= 0.96;
+            }
+            this.pushAtlasSprite3D(rect, v.x, v.y, effVz, rot, effScale, vDrawOrder, vTintR, vTintG, vTintB, 1, totalPitchZ);
             if (dmgRect) {
                 this.pushAtlasSprite3D(dmgRect, v.x, v.y, vz + airZ + 0.0015, rot, vScale, vDrawOrder, vTintR, vTintG, vTintB, 1, totalPitchZ);
             }

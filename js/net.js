@@ -1960,6 +1960,10 @@ class ViceNetworkManager {
         if (!this.game || !pkt || !pkt.kind) return;
         if (pkt.kind === "VEH_ENTER" && pkt.vehId) {
             const v = this.game.vehicles.find((veh) => veh.id === pkt.vehId);
+            if (v && v.laidDown) {
+                v.laidDown = false;
+                v.laidDownSpin = 0;
+            }
             const rSeat = typeof pkt.seat === "number" ? pkt.seat : 0;
             const rp = pkt.id ? this.remotePlayers.get(pkt.id) : null;
             if (rp) {
@@ -1988,6 +1992,9 @@ class ViceNetworkManager {
             if (v) {
                 v.doorOpenTimer = 0.48;
                 const localIsDriver = this.game.player.inVehicle === v && (this.game.player.seatIndex || 0) === 0;
+                if (typeof pkt.flags === "number" && (pkt.flags & 256) && v.isMotorcycle) {
+                    v.laidDown = true;
+                }
                 if (rSeat === 0 && !localIsDriver) {
                     if (pkt.carjack && (v.driver === "AI_TRAFFIC" || v.driver === "AI_COP" || v.driver === "AI_EMERGENCY")) {
                         if (typeof this.game.ejectVehicleDriver === "function") {
@@ -2037,6 +2044,9 @@ class ViceNetworkManager {
                 v.isCurbParked = false;
                 v.isCurbParked = false;
                 const localIsDriver = this.game.player.inVehicle === v && (this.game.player.seatIndex || 0) === 0;
+                if (typeof pkt.flags === "number" && (pkt.flags & 256) && v.isMotorcycle) {
+                    v.laidDown = true;
+                }
                 if (rSeat === 0 && !localIsDriver) {
                     v.driver = null;
                     v._linkedRemoteId = null;

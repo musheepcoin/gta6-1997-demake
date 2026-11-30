@@ -3691,9 +3691,130 @@ function runSimulations() {
         console.log("");
     }
 
+    // -------------------------------------------------------------------------
+    // SCENARIO 59: Asymmetric Motorcycle Impact, Highside Rider Ejection, Laid-Down Skid & Wall Wipeout Physics
+    // -------------------------------------------------------------------------
+    console.log("── SCENARIO 59: Asymmetric Motorcycle Impact, Highside Rider Ejection, Laid-Down Skid & Wall Wipeout Physics ──");
+    {
+        const { g: g59, sandbox: sb59, stepSec: step59 } = createGameInstance(cmpBuf);
+        g59.trafficManager.generateTrafficCars = () => {};
+        g59.trafficManager.generateTrafficPeds = () => {};
+        g59.vehicles.length = 0;
+        g59.peds.length = 0;
+
+        // 1. Player driving a heavy Muscle Car (CHALLENGER_RT, 300 px/s) slams into an AI SUPERBIKE:
+        //    Car barely loses momentum (>80% retained), AI biker is catapulted into 3D ragdoll flight, and bike lays down spinning & sparking!
+        const roadX = 445.5 * 64;
+        const roadY = 250.0 * 64;
+        const playerCar = sb59.makeVeh("moto_test_car", "CHALLENGER_RT", roadX, roadY, -Math.PI * 0.5);
+        playerCar.driver = "PLAYER";
+        playerCar.vy = -300;
+        playerCar.vx = 0;
+        playerCar.speed = 300;
+        g59.player.inVehicle = playerCar;
+        g59.player.seatIndex = 0;
+        g59.player.x = roadX;
+        g59.player.y = roadY;
+
+        const aiBike = sb59.makeVeh("moto_test_ai_bike", "SUPERBIKE", roadX, roadY - 40, -Math.PI * 0.5);
+        aiBike.driver = "AI_TRAFFIC";
+        aiBike.vy = -70;
+        aiBike.vx = 0;
+        aiBike.speed = 70;
+        g59.vehicles.push(playerCar, aiBike);
+
+        step59(0.10);
+        const carSpdAfter = Math.hypot(playerCar.vx || 0, playerCar.vy || 0);
+        const ejectedAiBiker = g59.peds.find((pd) => (pd.ragdollTimer || 0) > 0 || pd.fromBike);
+        assert(
+            aiBike.laidDown === true && aiBike.driver === null && Math.abs(aiBike.laidDownSpin || 0) > 2.0 && carSpdAfter >= 235 && Boolean(ejectedAiBiker && (ejectedAiBiker.ragdollZ || 0) > 0.05),
+            `Asymmetric Car-vs-Motorcycle impact plows through (carSpd=${Math.round(carSpdAfter)}/300), lays down unmanned bike (laidDown=${aiBike.laidDown}, spin=${(aiBike.laidDownSpin || 0).toFixed(1)}), and launches AI rider into 3D ragdoll flight (z=${ejectedAiBiker ? (ejectedAiBiker.ragdollZ || 0).toFixed(2) : "0"})`
+        );
+
+        step59(0.85);
+        assert(
+            Boolean(ejectedAiBiker && ejectedAiBiker.dead),
+            `High-speed 230+ px/s closing Car-vs-Motorcycle crash inflicts fatal impact upon biker touchdown (dead=${Boolean(ejectedAiBiker && ejectedAiBiker.dead)})`
+        );
+
+        // 2. Player riding a HARLEY_BIKE (320 px/s) crashes into a REGAL_SEDAN:
+        //    Player is violently ejected off the saddle into 3D ragdoll arc, takes impact damage, triggers camera shake, and re-mounting [F] uprights the bike!
+        g59.vehicles.length = 0;
+        g59.peds.length = 0;
+        g59.player.dead = false;
+        g59.player.hp = 100;
+        g59.player.armor = 50;
+        const playerBike = sb59.makeVeh("moto_test_player_harley", "HARLEY_BIKE", roadX, roadY, -Math.PI * 0.5);
+        playerBike.driver = "PLAYER";
+        playerBike.vy = -320;
+        playerBike.vx = 0;
+        playerBike.speed = 320;
+        g59.player.inVehicle = playerBike;
+        g59.player.seatIndex = 0;
+
+        const targetSedan = sb59.makeVeh("moto_test_sedan", "REGAL_SEDAN", roadX, roadY - 42, Math.PI * 0.5);
+        targetSedan.driver = "AI_TRAFFIC";
+        targetSedan.vy = 20;
+        targetSedan.vx = 0;
+        targetSedan.speed = 20;
+        g59.vehicles.push(playerBike, targetSedan);
+
+        step59(0.08);
+        const totalVitalAfter = g59.player.hp + g59.player.armor;
+        assert(
+            g59.player.inVehicle === null &&
+            (g59.player.ragdollTimer || 0) > 0.3 &&
+            (g59.player.ragdollZ || 0) > 0.08 &&
+            playerBike.laidDown === true &&
+            totalVitalAfter < 150 &&
+            (g59.renderer.worldShakeTimer || 0) > 0,
+            `Player riding HARLEY_BIKE into car is violently ejected (inVeh=null, ragTimer=${(g59.player.ragdollTimer || 0).toFixed(2)}s, z=${(g59.player.ragdollZ || 0).toFixed(2)}), takes crash trauma (${Math.round(totalVitalAfter)}/150), shakes camera, & lays bike down`
+        );
+
+        // Let player finish ragdoll tumble & re-mount the laid-down Harley with [F] -> uprights cleanly!
+        step59(1.7);
+        g59.player.x = playerBike.x + 12;
+        g59.player.y = playerBike.y;
+        g59.toggleVehicleEntry();
+        assert(
+            g59.player.inVehicle === playerBike && playerBike.laidDown === false,
+            `Pressing [F] next to a laid-down motorcycle picks it back upright and mounts cleanly (inVehicle=${g59.player.inVehicle === playerBike}, laidDown=${playerBike.laidDown})`
+        );
+
+        // 3. Player riding SUPERBIKE head-on into solid 3D Building Wall -> violent ejection with ZERO building wall clipping!
+        let wallBx = -1, wallBy = 250;
+        for (let c = 442; c >= 420; c--) {
+            if (g59.map.surfaceGround[wallBy * 512 + c] === 4) { wallBx = c; break; }
+        }
+        if (wallBx > 0) {
+            const wallSuper = sb59.makeVeh("moto_test_wall_sb", "SUPERBIKE", (wallBx + 1.35) * 64, (wallBy + 0.5) * 64, Math.PI);
+            wallSuper.driver = "PLAYER";
+            wallSuper.vx = -360;
+            wallSuper.vy = 0;
+            wallSuper.speed = 360;
+            g59.vehicles.length = 0;
+            g59.vehicles.push(wallSuper);
+            g59.player.inVehicle = wallSuper;
+            g59.player.seatIndex = 0;
+            g59.player.ragdollTimer = 0;
+            g59.player.stunnedTimer = 0;
+            g59.input.left = false; g59.input.right = false; g59.input.up = true;
+            step59(0.18);
+            g59.input.up = false;
+            const ejectedWall = g59.player.inVehicle === null && wallSuper.laidDown === true;
+            step59(0.65);
+            const insideBldg = g59.map.resolveCircleBuildingCollision(g59.player.x, g59.player.y, 10, g59.player.z || 2.0, true, false).hit;
+            assert(
+                ejectedWall && !insideBldg,
+                `Full-throttle SUPERBIKE wall slam ejects rider & lays bike down with 0 solid-building wall clipping (ejected=${ejectedWall}, insideBldg=${insideBldg})`
+            );
+        }
+        console.log("");
+    }
+
     console.log("================================================================================");
     if (allPassed) {
-        console.log("  🎉 ALL 58 FULL-GAME 200-LOOP AUDIT, INTERIOR ENGINE 2.0 (GTA VI CUTAWAY), ABANDONED VEHICLE/TOW CLEARANCE, STRICT CAR AI, FLUIDITY/PERF, SPEED DIVERSITY, DETACHABLE 3D CAR PARTS, MMO & WEBAUDIO SCENARIOS PASSED 100%!");
+        console.log("  🎉 ALL 59 FULL-GAME 200-LOOP AUDIT, VIOLENT MOTORCYCLE IMPACT/RAGDOLL, INTERIOR ENGINE 3.0, TOW CLEARANCE, CAR AI, FLUIDITY & MMO SCENARIOS PASSED 100%!");
         console.log("================================================================================");
         process.exit(0);
     } else {

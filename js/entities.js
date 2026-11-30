@@ -963,6 +963,10 @@ class Vehicle {
         this.vy = 0;
         this.angle = angle;
         this.angularVelocity = 0;
+        this.laidDown = false;
+        this.laidDownSide = 1;
+        this.laidDownSpin = 0;
+        this.wobbleTimer = 0;
         this.speed = 0;
         this.drifting = false;
         this.steerAngleRad = 0; // 1997 GTA 1 Vehicle::UpdateSteer (±30 deg front wheel lock)
@@ -1521,6 +1525,9 @@ class Vehicle {
                 if (amount >= 6.5 || hpRatio < 0.72) {
                     this.spawnDetachedCarPart(g, "MUFFLER", this.x - cosA * 12, this.y - sinA * 12, outAng + 0.6, 86, 6.8, 2.4, 0.28, 2);
                 }
+                if (amount >= 10.5 && this.specKey !== "BMX_BIKE") {
+                    this.spawnDetachedCarPart(g, "TRIM", this.x + cosA * 10, this.y + sinA * 10, outAng - 0.55, 98, 5.2, 2.6, 0.32, 2);
+                }
             } else {
                 const isLeft = localY < 0;
                 const sideSign = isLeft ? -1 : 1;
@@ -1668,6 +1675,9 @@ class Vehicle {
         this.heavyDented = false;
         this.detachedPartsMask = 0;
         this.hangingBumperMask = 0;
+        this.laidDown = false;
+        this.laidDownSpin = 0;
+        this.wobbleTimer = 0;
     }
 
     normalizeAngle(a) {
@@ -5603,13 +5613,70 @@ class Vehicle {
             this.isCurbParked = false;
         }
 
+        // Mounting any laid-down motorcycle/bike automatically picks it back upright!
+        if (this.driver && this.laidDown) {
+            this.laidDown = false;
+            this.laidDownSpin = 0;
+        }
+        if ((this.wobbleTimer || 0) > 0) {
+            this.wobbleTimer = Math.max(0, this.wobbleTimer - dt);
+            this.visualSteerYaw = Math.sin((game && game.renderer ? game.renderer.time : performance.now() * 0.001) * 46.0) * 0.22 * (this.wobbleTimer / 0.45);
+        }
+
         // Control inputs
         let throttle = 0;
         let steer = 0;
         let handbrake = false;
         const surfaceMult = this.computeSurfaceMultiplier(map);
 
-        if (this.driver === "PLAYER" && input && input.joyActive && (Math.abs(input.joyX) > 0.1 || Math.abs(input.joyY) > 0.1)) {
+        if (this.isMotorcycle && this.laidDown && !this.driver && !this.waterOnly) {
+            // Laid-Down Unmanned Motorcycle Metal-on-Asphalt 2D Slide & Spin Physics:
+            // Decoupled from upright 2-tire grip — the bike spins & grinds across the pavement throwing sparks!
+            let slideSpd = Math.hypot(this.vx || 0, this.vy || 0);
+            const isMicroBike = (this.specKey === "BMX_BIKE" || this.specKey === "E_SCOOTER");
+            const decel = isMicroBike ? 235 : 192;
+            const nextSpd = Math.max(0, slideSpd - decel * dt);
+            if (slideSpd > 0.01) {
+                const ratio = nextSpd / slideSpd;
+                this.vx *= ratio;
+                this.vy *= ratio;
+            } else {
+                this.vx = 0;
+                this.vy = 0;
+            }
+            this.speed = nextSpd;
+            this.drifting = nextSpd > 32;
+            if (Math.abs(this.laidDownSpin || 0) > 0.05) {
+                this.angle = this.normalizeAngle((this.angle || 0) + this.laidDownSpin * dt);
+                this.laidDownSpin *= Math.exp(-3.3 * dt);
+            } else {
+                this.laidDownSpin = 0;
+            }
+            if (nextSpd > 38 && game && !map.isWaterAtPixel(this.x, this.y)) {
+                if (!isMicroBike && typeof game.spawnParticle === "function" && Math.random() < Math.min(0.85, nextSpd / 240)) {
+                    const sideSign = this.laidDownSide || 1;
+                    const sx = this.x + (Math.random() - 0.5) * 14 - Math.sin(this.angle) * 5 * sideSign;
+                    const sy = this.y + (Math.random() - 0.5) * 14 + Math.cos(this.angle) * 5 * sideSign;
+                    game.spawnParticle(sx, sy, "SPARK");
+                }
+                if (typeof game.addSkidmark === "function" && Math.random() < 0.65) {
+                    const slideAng = Math.atan2(this.vy, this.vx);
+                    game.addSkidmark(this.x, this.y, {
+                        z: this.z !== undefined ? this.z : 2.0,
+                        angle: slideAng,
+                        w: 7.5,
+                        h: isMicroBike ? 1.8 : 2.8,
+                        r: 0.09,
+                        g: 0.09,
+                        b: 0.11,
+                        alpha: 0.52,
+                        life: 9.0,
+                        maxLife: 9.0,
+                        surface: "ROAD"
+                    });
+                }
+            }
+        } else if (this.driver === "PLAYER" && input && input.joyActive && (Math.abs(input.joyX) > 0.1 || Math.abs(input.joyY) > 0.1)) {
             // Mobile Direct 360° Stick Driving (Pedestrian-like: point stick in any direction -> car turns & goes there immediately)
             this.aiState = "PLAYER";
             input.joyWasUsed = true;
@@ -5876,7 +5943,35 @@ class Vehicle {
                     const stuntShield = ((this.stuntAirTimer || 0) > 0 || (this._stuntLandingGrace || 0) > 0) ? 0.25 : 1.0;
                     const dmgScale = (0.35 + 0.65 * headOnRatio) * stuntShield;
                     this.receiveImpactDamage(Math.max(4.6, (impact - 80) * (this.driver === "PLAYER" ? 0.095 : 0.068) * dmgScale), hitX, hitY, false, game);
-                    if (this.driver === "PLAYER") {
+
+                    // Realistic High-Speed Motorcycle-vs-Solid-Wall Handlebar Ejection (vs. oblique wall-scrape handlebar wobble)!
+                    if (
+                        this.isMotorcycle &&
+                        !this.waterOnly &&
+                        this.driver === "PLAYER" &&
+                        stuntShield >= 0.99 &&
+                        game &&
+                        typeof game.triggerMotorcycleWipeout === "function"
+                    ) {
+                        const isMicroWall = (this.specKey === "BMX_BIKE" || this.specKey === "E_SCOOTER");
+                        const wallEjectMin = isMicroWall ? 162 : 188;
+                        const effWallImpact = impact * (0.30 + 0.70 * headOnRatio);
+                        if (impact >= wallEjectMin && headOnRatio >= 0.56 && effWallImpact >= (isMicroWall ? 132 : 154)) {
+                            const wallNx = pushLen > 0.01 ? (pushDx / pushLen) : -Math.cos(this.angle);
+                            const wallNy = pushLen > 0.01 ? (pushDy / pushLen) : -Math.sin(this.angle);
+                            // Rebound + tangential glance along the wall face so the thrown rider skids down the sidewalk/road instead of into solid masonry!
+                            const tanSign = ((-wallNy * Math.cos(this.angle) + wallNx * Math.sin(this.angle)) >= 0) ? 1 : -1;
+                            const ejectDirX = wallNx * 0.58 - wallNy * tanSign * 0.81;
+                            const ejectDirY = wallNy * 0.58 + wallNx * tanSign * 0.81;
+                            game.triggerMotorcycleWipeout(this, null, effWallImpact, hitX, hitY, ejectDirX, ejectDirY, "WALL");
+                        } else {
+                            this.wobbleTimer = 0.42;
+                            if (!isMicroWall) game.spawnParticle(hitX, hitY, "SPARK");
+                            if (game.audio && typeof game.audio.playMotorcycleWipeout === "function") {
+                                game.audio.playMotorcycleWipeout(Math.min(0.85, (impact - 75) / 160), isMicroWall);
+                            }
+                        }
+                    } else if (this.driver === "PLAYER") {
                         if (this.specKey !== "BMX_BIKE") {
                             game.spawnParticle(hitX, hitY, "SPARK");
                         }

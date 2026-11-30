@@ -2147,6 +2147,40 @@ class RetroAudioEngine {
         }
     }
 
+    playMotorcycleWipeout(intensity = 1.0, isMicro = false) {
+        if (!this.initialized || this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        if (this._lastMotoCrashTime && now - this._lastMotoCrashTime < 0.22) return;
+        this._lastMotoCrashTime = now;
+        const k = Math.max(0.45, Math.min(1.6, intensity));
+
+        // 1. Sharp metallic fork / tubular frame impact transient
+        const metalRate = (isMicro ? 1.38 : 1.18) + Math.random() * 0.16;
+        if (!this.playSample("crash_metal", Math.min(0.16, 0.11 * k), metalRate, 0.58)) {
+            this.playNoise(0.14 * k, 1350, 0.10 * k);
+        }
+        if (!isMicro && k > 0.85) {
+            this.playSample("tire_squeal", Math.min(0.085, 0.055 * k), 1.24 + Math.random() * 0.14, 0.34);
+        }
+
+        // 2. Sustained steel-and-chrome grinding scrape across asphalt (450..680ms)
+        if (typeof this.playBandNoise === "function") {
+            this.playBandNoise(0.24 * k, isMicro ? 2900 : 3350, 4.2, 0.026 * k);
+            setTimeout(() => {
+                if (!this.muted && this.ctx) {
+                    this.playBandNoise(0.28 * k, isMicro ? 2200 : 2450, 3.6, 0.020 * k);
+                }
+            }, 95);
+            if (!isMicro && k >= 0.75) {
+                setTimeout(() => {
+                    if (!this.muted && this.ctx) {
+                        this.playBandNoise(0.24 * k, 1780, 3.0, 0.014 * k);
+                    }
+                }, 230);
+            }
+        }
+    }
+
     playRicochet() {
         if (!this.initialized || this.muted || !this.ctx) return;
         const now = this.ctx.currentTime;
