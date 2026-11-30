@@ -3906,9 +3906,27 @@ function runSimulations() {
         g59.vehicles.push(heavyTruck, termBike);
         step59(0.08);
         const termBiker = g59.peds.find((pd) => pd.fromBike);
+        const noPrematureFire = (termBike.burnTimer || 0) === 0 && termBike.hp > 30;
+
+        // Now push `termBike` into true terminal pre-explosion (`hp <= 30`):
+        // verify it catches fire ONLY right before exploding, BLOCKS `[F]` remounting while on fire, and explodes cleanly!
+        g59.player.inVehicle = null;
+        heavyTruck.driver = null; heavyTruck.x += 200;
+        termBike.vx = 0; termBike.vy = 0; termBike.speed = 0;
+        termBike.hp = 22;
+        step59(0.15);
+        const burningNow = (termBike.burnTimer || 0) > 0 && !termBike.destroyed;
+        g59.player.x = termBike.x + 12;
+        g59.player.y = termBike.y;
+        g59.player.ragdollTimer = 0; g59.player.stunnedTimer = 0;
+        g59.toggleVehicleEntry();
+        const blockedRemountOnFire = g59.player.inVehicle === null && g59.player.enteringVehicle === null;
+        g59.player.x += 220; // step clear of blast radius
+        step59(1.75);
         assert(
-            termBike.laidDown === true && termBike.lastImpactTier === 4 && termBike.heavyDented === true && (termBike.burnTimer || 0) > 0 && Boolean(termBiker && termBiker.ragdollTier === 4),
-            `Tier 4 Heavy-Truck Full-Speed Ram (285 px/s closing) bends frame, ruptures tank under heavy rig, & launches Tier-4 ragdoll`
+            termBike.lastImpactTier === 4 && termBike.heavyDented === true && Boolean(termBiker && termBiker.ragdollTier === 4) &&
+            noPrematureFire && burningNow && blockedRemountOnFire && termBike.destroyed === true,
+            `Tier 4 Heavy-Truck Ram: 0 premature fire on healthy bike (${noPrematureFire}), terminal fire blocks [F] remount (${blockedRemountOnFire}) & explodes cleanly (${termBike.destroyed})`
         );
         console.log("");
     }

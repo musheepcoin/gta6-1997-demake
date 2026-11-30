@@ -12537,54 +12537,20 @@ class RetroRenderer {
             const shAlpha = airZ > 0.05 ? 0.56 : Math.max(0.38, sunShadowAlpha * 1.24);
             if (mapInfo.isMotorcycle) {
                 const isLaidDownMoto = Boolean(v.laidDown && !v.destroyed && !v.driver);
-                const motoShOff = isLaidDownMoto ? 1.15 : (3.4 + airZ * 20.0);
-                if (isLaidDownMoto) {
-                    // Tier-scaled dark scuffed asphalt / ruptured fuel-oil patch beneath knocked-over motorcycle
-                    const lSide = v.laidDownSide || 1;
-                    const impTier = v.lastImpactTier || 3;
-                    const poolScale = impTier >= 4 ? 1.18 : (impTier === 2 ? 0.65 : 0.85);
-                    this.pushSolidQuad3D(
-                        v.x - sinA * 2.5 * lSide,
-                        v.y + cosA * 2.5 * lSide,
-                        vz - 0.027,
-                        (v.w || 38) * poolScale,
-                        13.5 * poolScale + 3.0,
-                        renderAngle + lSide * 0.14,
-                        0.03,
-                        0.04,
-                        0.06,
-                        impTier >= 4 ? 0.64 : (impTier === 2 ? 0.34 : 0.48),
-                        SPRITE_DRAW_ORDER.TIRE_MARKS
-                    );
-                    if (impTier >= 4 && Math.hypot(v.vx || 0, v.vy || 0) > 28) {
-                        // Glowing incandescent orange friction ember streak under catastrophic Tier-4 skidding bike
-                        this.pushSolidQuad3D(
-                            v.x - cosA * 6.0 - sinA * 3.0 * lSide,
-                            v.y - sinA * 6.0 + cosA * 3.0 * lSide,
-                            vz - 0.021,
-                            18.0,
-                            3.6,
-                            renderAngle,
-                            1.0,
-                            0.52,
-                            0.08,
-                            0.78,
-                            SPRITE_DRAW_ORDER.TIRE_MARKS
-                        );
-                    }
-                }
+                const motoShOff = isLaidDownMoto ? 1.5 : (3.4 + airZ * 20.0);
+                // Clean per-pixel sprite silhouette shadow ONLY (ZERO rectangular pushSolidQuad3D black slab under bike during impact!)
                 this.pushAtlasSprite3D(
                     rect,
                     v.x + sunCos * motoShOff,
                     v.y + sunSin * motoShOff,
                     vz - 0.025,
                     rot,
-                    isLaidDownMoto ? (baseVehScale * 1.06) : baseVehScale,
+                    baseVehScale,
                     SPRITE_DRAW_ORDER.TIRE_MARKS,
                     0.02,
                     0.03,
                     0.06,
-                    isLaidDownMoto ? Math.min(0.68, shAlpha * 1.25) : shAlpha,
+                    isLaidDownMoto ? (shAlpha * 0.85) : shAlpha,
                     0
                 );
                 if (!v.destroyed && v.driver) {
@@ -12714,10 +12680,7 @@ class RetroRenderer {
             const stuntPitch = (v.stuntAirTimer || 0) > 0
                 ? (((v.stuntAirTimer / (v.stuntMaxTime || 1.15)) - 0.5) * 0.24)
                 : 0;
-            const laidDownPitch = (mapInfo.isMotorcycle && v.laidDown && !v.destroyed && !v.driver)
-                ? ((v.laidDownSide || 1) * 0.065)
-                : 0;
-            const totalPitchZ = isWaterCraft ? 0 : (v._conformPitch + wheeliePitch + stuntPitch + laidDownPitch);
+            const totalPitchZ = isWaterCraft ? 0 : (v._conformPitch + wheeliePitch + stuntPitch);
 
             // Car body sprite with GTA 2 live rotation-aware solar clearcoat specular sheen + 3D building cast shadow response!
             let rawDayShade = 0;
@@ -12750,19 +12713,13 @@ class RetroRenderer {
                 v._bodyRGB = rect._bodyRGB;
             }
             const isLaidDownRender = Boolean(mapInfo.isMotorcycle && v.laidDown && !v.destroyed && !v.driver);
-            const effVz = isLaidDownRender ? (vz - 0.032) : (vz + airZ);
-            const effScale = isLaidDownRender ? (vScale * 1.08) : vScale;
+            const effVz = vz + airZ;
             if (isLaidDownRender) {
-                // Sideways-tipped chrome handlebar & exposed side-tire silhouette cue so fallen bikes read unmistakably laid-over!
-                const lSide = v.laidDownSide || 1;
-                const barX = v.x + cosA * 10.5 - sinA * 5.8 * lSide;
-                const barY = v.y + sinA * 10.5 + cosA * 5.8 * lSide;
-                this.pushSolidQuad3D(barX, barY, effVz + 0.004, 2.4, 9.2, renderAngle + 0.35 * lSide, 0.82, 0.86, 0.92, 0.92, vDrawOrder);
-                vTintR *= 0.94;
-                vTintG *= 0.94;
-                vTintB *= 0.96;
+                vTintR *= 0.93;
+                vTintG *= 0.93;
+                vTintB *= 0.95;
             }
-            this.pushAtlasSprite3D(rect, v.x, v.y, effVz, rot, effScale, vDrawOrder, vTintR, vTintG, vTintB, 1, totalPitchZ);
+            this.pushAtlasSprite3D(rect, v.x, v.y, effVz, rot, vScale, vDrawOrder, vTintR, vTintG, vTintB, 1, totalPitchZ);
             if (dmgRect) {
                 this.pushAtlasSprite3D(dmgRect, v.x, v.y, vz + airZ + 0.0015, rot, vScale, vDrawOrder, vTintR, vTintG, vTintB, 1, totalPitchZ);
             }

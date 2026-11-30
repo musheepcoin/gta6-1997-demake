@@ -5859,7 +5859,7 @@ class Vehicle {
             if (Math.random() < 0.38) {
                 game.spawnParticle(this.x + (Math.random() - 0.5) * 20, this.y + (Math.random() - 0.5) * 20, "FIRE");
             }
-            if (this.burnTimer > 2.6 || this.hp <= 0) {
+            if (this.burnTimer > (this.isMotorcycle ? 1.60 : 2.6) || this.hp <= 0) {
                 game.explodeVehicle(this);
                 return;
             }

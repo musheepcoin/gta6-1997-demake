@@ -6607,6 +6607,7 @@ class LeonidaGame {
         // Snappy Vehicle Entry + .G24 Door Swing: enter immediately if within 68px (or up to 195px for moored boats/jet-skis/airboats),
         // or run quickly to the nearest door if up to 125px away!
         let closest = null;
+        let closestBurning = null;
 
         let bestDist = 195;
 
@@ -6620,6 +6621,14 @@ class LeonidaGame {
 
             const d = Math.hypot(v.x - p.x, v.y - p.y);
 
+            const isTerminalFire = (v.specKey !== "BMX_BIKE" && v.specKey !== "E_SCOOTER") && ((v.burnTimer || 0) > 0 || (typeof v.hp === "number" && v.hp <= 30));
+            if (isTerminalFire) {
+                if (d < 78 && (!closestBurning || d < Math.hypot(closestBurning.x - p.x, closestBurning.y - p.y))) {
+                    closestBurning = v;
+                }
+                continue;
+            }
+
             if (d < maxReach && d < bestDist) {
 
                 bestDist = d;
@@ -6628,6 +6637,14 @@ class LeonidaGame {
 
             }
 
+        }
+
+        if (!closest && closestBurning) {
+            if (this.audio && typeof this.audio.playBeep === "function") {
+                this.audio.playBeep(210, 0.12, "sawtooth", 0.08);
+            }
+            this.addFloatingText(closestBurning.x, closestBurning.y - 26, "🔥 ABOUT TO EXPLODE!", "#ef4444");
+            return;
         }
 
         // Also allow boarding any nearby animated Jet-Ski, Everglades Airboat, or Port Speedboat/Yacht within 195px!
@@ -6716,7 +6733,8 @@ class LeonidaGame {
 
         const p = this.player;
 
-        if (!closest || closest.destroyed) {
+        const isTerminalBurning = closest && (closest.specKey !== "BMX_BIKE" && closest.specKey !== "E_SCOOTER") && ((closest.burnTimer || 0) > 0 || (typeof closest.hp === "number" && closest.hp <= 30));
+        if (!closest || closest.destroyed || isTerminalBurning) {
 
             p.enteringVehicle = null;
             p._enteringTimer = 0;
@@ -7438,13 +7456,11 @@ class LeonidaGame {
         if (tier >= 4 && !isMicro) {
             bike.rearDented = true;
             bike.heavyDented = true;
-            const ruptureFuelTank = reason === "TANK_RAM" || isHeavyStriker || impactSpeed >= 435 || (bike.hp || 100) <= 45;
-            if (ruptureFuelTank) {
-                bike.hp = Math.max(28, Math.min(bike.hp || 100, 38));
-                bike.burnTimer = Math.max(bike.burnTimer || 0, 0.35);
-            }
-            if (strikerVeh && strikerVeh.driver === "PLAYER") {
-                bike.damagedByPlayer = true;
+            // NEVER ignite a motorcycle prematurely on impact while it still has HP left!
+            // A motorcycle ONLY catches fire when its HP reaches <= 30 right before exploding (or crushed by a 50-ton Panzer tank).
+            if (reason === "TANK_RAM") {
+                bike.hp = Math.min(bike.hp || 100, 18);
+                bike.burnTimer = Math.max(bike.burnTimer || 0, 0.45);
             }
         }
 
@@ -7480,7 +7496,7 @@ class LeonidaGame {
                 this.spawnParticle(
                     cx + (Math.random() - 0.5) * spread,
                     cy + (Math.random() - 0.5) * spread,
-                    (tier >= 4 && (bike.burnTimer || 0) > 0 && si % 5 === 0) ? "FIRE" : "SPARK"
+                    (((bike.burnTimer || 0) > 0 || (bike.hp || 100) <= 30) && si % 5 === 0) ? "FIRE" : "SPARK"
                 );
             }
             if (typeof bike.spawnDetachedCarPart === "function" && tier >= 3) {
