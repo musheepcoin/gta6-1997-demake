@@ -4793,9 +4793,90 @@ function runSimulations() {
         console.log("");
     }
 
+    // =========================================================================
+    // SCENARIO 65: Authentic 1997/1999 GTA Pixel-Art Companion Dog Sprites (4 Breeds x 6 Poses + Braided Leash)
+    // =========================================================================
+    {
+        console.log("--- SCENARIO 65: AUTHENTIC 1997/1999 GTA PIXEL-ART COMPANION DOG SPRITES (4 BREEDS x 6 POSES) ---");
+        const { g: g65, sandbox: sb65 } = createGameInstance(cmpBuf, true);
+        const rendSrc65 = fs.readFileSync(path.join(ROOT, "js", "renderer.js"), "utf8");
+
+        // Trigger processGtaSpritesRtx on a 2048x4096 mock image so meta.sprites.objects gets populated with all 24 dog frames
+        const r65 = g65.renderer;
+        const meta65 = r65.gta1Meta || { sprites: { objects: {}, peds: {}, vehicles: [], wrecked: {} } };
+        if (!meta65.sprites) meta65.sprites = { objects: {}, peds: {}, vehicles: [], wrecked: {} };
+        if (!meta65.sprites.objects) meta65.sprites.objects = {};
+        r65.gta1Meta = meta65;
+        r65.processGtaSpritesRtx({ width: 2048, height: 4096 }, meta65);
+        r65.gta1Ready = true;
+        r65.gta1SpritesImg = { width: 2048, height: 4096 };
+        r65.spritesTexW = 2048;
+        r65.spritesTexH = 4096;
+
+        const breedKeys = ["golden", "frenchie", "dalmatian", "doberman"];
+        let registeredDogFrames = 0;
+        let validDogDims = true;
+        for (const bk of breedKeys) {
+            for (let fi = 0; fi < 6; fi++) {
+                const rc = meta65.sprites.objects[`dog_${bk}_${fi}`];
+                if (Array.isArray(rc) && rc.length === 4) {
+                    registeredDogFrames++;
+                    if (rc[2] !== 22 || rc[3] !== 15 || rc[1] !== 4072 || rc[0] < 12 || rc[0] + rc[2] > 680) {
+                        validDogDims = false;
+                    }
+                }
+            }
+        }
+        const leashRc = meta65.sprites.objects["dog_leash_seg"];
+
+        // Spawn all 4 breeds next to player (2 trotting, 2 idle) and verify pushAtlasSprite3D renders each breed's atlas UVs + silhouette shadow!
+        g65.peds.length = 0;
+        g65._pedGridHead = null;
+        const breedsUpper = ["GOLDEN", "FRENCHIE", "DALMATIAN", "DOBERMAN"];
+        for (let i = 0; i < 4; i++) {
+            const wp = new sb65.Pedestrian({
+                x: g65.player.x + (i - 1.5) * 28,
+                y: g65.player.y + 18,
+                z: 2.0,
+                kind: "CIVILIAN",
+                hasDog: true,
+                dogBreed: breedsUpper[i],
+                g24Type: "vc_tourist",
+                speed: (i % 2 === 0) ? 46 : 0,
+                angle: 0.25 * i
+            });
+            g65.peds.push(wp);
+        }
+
+        const matchedDogUvs = new Set();
+        let shadowHits = 0;
+        const origPushAtlas = r65.pushAtlasSprite3D.bind(r65);
+        r65.pushAtlasSprite3D = function(rect, xPx, yPx, zBlocks, angleRad, scale, drawOrder, cr, cg, cb, ca, pitchZ) {
+            if (Array.isArray(rect) && rect[1] === 4072 && rect[2] === 22 && rect[3] === 15) {
+                matchedDogUvs.add(`${rect[0]}_${rect[1]}`);
+                if (ca < 0.9 && cr < 0.1) shadowHits++;
+            }
+            return origPushAtlas(rect, xPx, yPx, zBlocks, angleRad, scale, drawOrder, cr, cg, cb, ca, pitchZ);
+        };
+        r65.time = 3.4;
+        r65.beginSpriteBatch();
+        r65.batchWorldSprites3D(g65, g65.player.x - 256, g65.player.y - 256, g65.player.x + 256, g65.player.y + 256);
+
+        assert(
+            registeredDogFrames === 24 &&
+            validDogDims &&
+            Array.isArray(leashRc) && leashRc[2] === 10 && leashRc[3] === 5 &&
+            matchedDogUvs.size === 4 &&
+            shadowHits === 4 &&
+            !rendSrc65.includes("5) Torso, Dalmatian spots, collar, head, ears & dark nose tip"),
+            `All 24 pixel-art companion dog frames + braided leash registered & rendered in 3D with silhouette shadows (frames=${registeredDogFrames}, validDims=${validDogDims}, renderedBreeds=${matchedDogUvs.size}, shadows=${shadowHits})`
+        );
+        console.log("");
+    }
+
     console.log("================================================================================");
     if (allPassed) {
-        console.log("  🎉 ALL 64 FULL-GAME 200-LOOP AUDIT, REAL-FLORIDA 14-ZONE PHOTO-TRUTH ENGINE, ANTI-FRUSTRATION PACING & MMO SCENARIOS PASSED 100%!");
+        console.log("  🎉 ALL 65 FULL-GAME 200-LOOP AUDIT, REAL-FLORIDA 14-ZONE PHOTO-TRUTH ENGINE, PIXEL-ART DOGS & MMO SCENARIOS PASSED 100%!");
         console.log("================================================================================");
         process.exit(0);
     } else {

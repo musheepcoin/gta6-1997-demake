@@ -1634,7 +1634,7 @@ class RetroRenderer {
             // Fixed y=3307 band for beachArchetypes, py=3315, py2=3361, py3=3407 inside the 2048x4096 atlas
             // so the texture height H NEVER exceeds 4096 (mobile WebGL MAX_TEXTURE_SIZE & iOS Safari canvas limit)!
             const origH = 3307;
-            const H = Math.min(4096, Math.max(3570, img.height || 4096));
+            const H = 4096;
 
             // Pre-compute the shelf-packed atlas layout of the GTA 2 (1999) remap pedestrian archetypes
             // (synthesized from the GTA 1 civilian base `civ0`) inside verified empty shelves of 2048x4096.
@@ -6060,6 +6060,544 @@ class RetroRenderer {
                         "..EECFFCEE..",
                         "....EEEE...."
                     ], waterPal);
+                }
+
+                // 6O. Authentic 1997 GTA 1 / 1999 GTA 2 3ds Max Pre-Rendered Pixel-Art Companion Dog Sheets
+                //     24 bespoke 22x15 top-down frames (4 breeds x 6 poses: IDLE_0, IDLE_1, TROT_0..3, facing East +X)
+                //     + braided pixel-art leash cord at y = 4072, x = 12..662 (100% alpha-free strip inside 2048x4096).
+                //     Matches NPC (`civ0`/`lucia`) tonal contour philosophy, 5-stop cylindrical dorsal shading & texel grain!
+                {
+                    const dogPals = {
+                        golden: {
+                            K: [84, 46, 14, 255],
+                            D: [148, 86, 24, 255],
+                            M: [198, 132, 42, 255],
+                            L: [234, 176, 72, 255],
+                            H: [252, 216, 118, 255],
+                            E: [122, 66, 18, 255],
+                            P: [182, 116, 36, 255],
+                            C: [208, 32, 42, 255],
+                            G: [250, 212, 72, 255],
+                            N: [24, 18, 18, 255]
+                        },
+                        frenchie: {
+                            K: [76, 62, 48, 255],
+                            D: [162, 140, 112, 255],
+                            M: [208, 188, 156, 255],
+                            L: [236, 222, 194, 255],
+                            H: [252, 244, 226, 255],
+                            E: [58, 48, 44, 255],
+                            P: [216, 138, 144, 255],
+                            W: [192, 170, 140, 255],
+                            C: [18, 202, 232, 255],
+                            G: [252, 214, 74, 255],
+                            N: [18, 16, 20, 255]
+                        },
+                        dalmatian: {
+                            K: [64, 72, 88, 255],
+                            D: [164, 174, 192, 255],
+                            M: [212, 220, 232, 255],
+                            L: [242, 246, 252, 255],
+                            H: [255, 255, 255, 255],
+                            S: [26, 30, 38, 255],
+                            C: [216, 34, 48, 255],
+                            G: [250, 212, 72, 255],
+                            N: [18, 20, 26, 255]
+                        },
+                        doberman: {
+                            K: [14, 16, 24, 255],
+                            D: [28, 33, 46, 255],
+                            M: [46, 54, 72, 255],
+                            L: [72, 84, 108, 255],
+                            H: [104, 120, 148, 255],
+                            R: [204, 112, 44, 255],
+                            T: [132, 66, 20, 255],
+                            C: [236, 186, 38, 255],
+                            G: [255, 242, 172, 255],
+                            N: [10, 12, 16, 255]
+                        }
+                    };
+
+                    const dogSheets = {
+                        golden: [
+                            [
+                                "......................",
+                                "......................",
+                                "..KK..................",
+                                "..KLKK................",
+                                "...KMLK.......KEEK....",
+                                "....KMLKKDKKKKEEEEK...",
+                                ".....KMLLMLLMCLLLMKK..",
+                                ".....KMHHMHHHGHLLMLLNK",
+                                ".....KMLLMLLMCLLLMKK..",
+                                ".....KDDKDDKKKEEEEK...",
+                                "......KKKKK...KEEK....",
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......KKKKK...KEEK....",
+                                ".....KDDKDDKKKEEEEK...",
+                                ".....KMLLMLLMCLLLMKK..",
+                                ".....KMHHMHHHGHLLMLLNK",
+                                ".....KMLLMLLMCLLLMKK..",
+                                "....KMLKKDKKKKEEEEK...",
+                                "...KMLK.......KEEK....",
+                                "..KLKK................",
+                                "..KK..................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "..KK..........KEEKPK..",
+                                "..KMLKK......KEEEEPPK.",
+                                "...KMLKKDDKKKCLLLMKK..",
+                                "....KMMLLMLLLCLLLMKK..",
+                                ".....KMHHMHHHGHLLMLLNK",
+                                "....KMMLLMLLLCLLLMKK..",
+                                "...KPPKKDDDKKKEEEEK...",
+                                "...KKK...KPPK.KEEK....",
+                                "..........KKK.........",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......................",
+                                "...KKK.KKKK...KEEK....",
+                                "...KMMLKDMDKKKEEEEK...",
+                                "....KMMLLMLLMCLLLMKK..",
+                                ".....KMHHMHHHGHLLMLLNK",
+                                "....KMMLLMLLMCLLLMKK..",
+                                ".....KDDKDMDKKEEEEK...",
+                                ".......KKKKK..KEEK....",
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "..........KKK.........",
+                                "...KKK...KPPK.KEEK....",
+                                "...KPPKKDDDKKKEEEEK...",
+                                "....KMMLLMLLLCLLLMKK..",
+                                ".....KMHHMHHHGHLLMLLNK",
+                                "....KMMLLMLLLCLLLMKK..",
+                                "...KMLKKDDKKKCLLLMKK..",
+                                "..KMLKK......KEEEEPPK.",
+                                "..KK..........KEEKPK..",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......................",
+                                ".......KKKKK..KEEK....",
+                                ".....KDDKDMDKKEEEEK...",
+                                "....KMMLLMLLMCLLLMKK..",
+                                ".....KMHHMHHHGHLLMLLNK",
+                                "....KMMLLMLLMCLLLMKK..",
+                                "...KMMLKDMDKKKEEEEK...",
+                                "...KKK.KKKK...KEEK....",
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ]
+                        ],
+                        frenchie: [
+                            [
+                                "......................",
+                                "......................",
+                                "............KEEK......",
+                                "............KEPKK.....",
+                                "........KKKKKMPKK.....",
+                                "......KKDMMDDCLLKK....",
+                                ".....KMMLLMLLCLLLEK...",
+                                "....KMKMHHLHHGHLLENK..",
+                                ".....KMMLLMLLCLLLEK...",
+                                "......KKDMMDDCLLKK....",
+                                "........KKKKKMPKK.....",
+                                "............KEPKK.....",
+                                "............KEEK......",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                ".............KEEK.....",
+                                ".............KEPKK....",
+                                "........KKKK.KMPKK....",
+                                "......KKDMMDDCLLKK....",
+                                "....KMKMLLMLLCLLLEK...",
+                                ".....KKMHHLHHGHLLENK..",
+                                ".....KMMLLMLLCLLLEK...",
+                                "......KKDMMDDCLLKK....",
+                                "........KKKK.KMPKK....",
+                                ".............KEPKK....",
+                                ".............KEEK.....",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "............KEEK......",
+                                "............KEPKKKK...",
+                                ".......KKKKKKMPKWWK...",
+                                "......KKDMMKDCLLLKK...",
+                                "....KMKMLLMLLCLLLEK...",
+                                ".....KKMHHLHHGHLLENK..",
+                                ".....KMMLLMLLCLLLEK...",
+                                "....KWWKDMMKDCLLKK....",
+                                "....KKK..KWWKMPKK.....",
+                                "..........KKKEPKK.....",
+                                "............KEEK......",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "............KEEK......",
+                                "............KEPKK.....",
+                                ".......KKKKKKMPKK.....",
+                                "......KKDMMDDCLLKK....",
+                                ".....KMMLLMLLCLLLEK...",
+                                "....KMKMHHLHHGHLLENK..",
+                                ".....KMMLLMLLCLLLEK...",
+                                "......KKDMMDDCLLKK....",
+                                ".......KKKKKKMPKK.....",
+                                "............KEPKK.....",
+                                "............KEEK......",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "............KEEK......",
+                                "..........KKKEPKK.....",
+                                "....KKK..KWWKMPKK.....",
+                                "....KWWKDMMKDCLLKK....",
+                                ".....KMMLLMLLCLLLEK...",
+                                ".....KKMHHLHHGHLLENK..",
+                                "....KMKMLLMLLCLLLEK...",
+                                "......KKDMMKDCLLLKK...",
+                                ".......KKKKKKMPKWWK...",
+                                "............KEPKKKK...",
+                                "............KEEK......",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                ".............KEEK.....",
+                                ".............KEPKK....",
+                                ".......KKKKKKMPKK.....",
+                                "......KKDMMDDCLLKK....",
+                                ".....KMMLLMLLCLLLEK...",
+                                ".....KKMHHLHHGHLLENK..",
+                                "....KMKMLLMLLCLLLEK...",
+                                "......KKDMMDDCLLKK....",
+                                ".......KKKKKKMPKK.....",
+                                ".............KEPKK....",
+                                ".............KEEK.....",
+                                "......................",
+                                "......................"
+                            ]
+                        ],
+                        dalmatian: [
+                            [
+                                "......................",
+                                "......................",
+                                "..KK..................",
+                                "..KLK.................",
+                                "...KSK........KSSK....",
+                                "....KLKKDKKK.KSLSKK...",
+                                ".....KMSSLLLLCLLLMKK..",
+                                ".....KLHHHHSHGHLHSLMNK",
+                                ".....KMLLLSMMCLLLMKK..",
+                                ".....KDDKDDKKKSLSKK...",
+                                "......KKKKK...KKSK....",
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......KKKKK...KSSK....",
+                                ".....KDDKDDKKKSLSKK...",
+                                ".....KMSSLLLLCLLLMKK..",
+                                ".....KLHHHHSHGHLHSLMNK",
+                                ".....KMLLLSMMCLLLMKK..",
+                                "....KLKKDKKK.KSLSKK...",
+                                "...KSK........KKSK....",
+                                "..KLK.................",
+                                "..KK..................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "..KK..........KSSKKK..",
+                                "..KSLKK......KSLSKLLK.",
+                                "...KMLKKDDKKKCLLLMKK..",
+                                "....KMMSLLLLLCLLLMKK..",
+                                ".....KLHHHHSHGHLHSLMNK",
+                                "....KMMLLLSMMCLLLMKK..",
+                                "...KLLKKDDDKKKSLSKK...",
+                                "...KKK...KLLK.KKSK....",
+                                "..........KKK.........",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......................",
+                                "...KKK.KKKK...KSSK....",
+                                "...KLMMKDMDKKKSLSKK...",
+                                "....KMMSLLLLLCLLLMKK..",
+                                ".....KLHHHHSHGHLHSLMNK",
+                                "....KMMLLLSMMCLLLMKK..",
+                                ".....KDDKDMDKKSLSKK...",
+                                ".......KKKKK..KKSK....",
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "..........KKK.........",
+                                "...KKK...KLLK.KSSK....",
+                                "...KLLKKDDDKKKSLSKK...",
+                                "....KMMSLLLLLCLLLMKK..",
+                                ".....KLHHHHSHGHLHSLMNK",
+                                "....KMMLLLSMMCLLLMKK..",
+                                "...KMLKKDDKKKCLLLMKK..",
+                                "..KSLKK......KSLSKLLK.",
+                                "..KK..........KKSKKK..",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......................",
+                                ".......KKKKK..KSSK....",
+                                ".....KDDKDMDKKSLSKK...",
+                                "....KMMSLLLLLCLLLMKK..",
+                                ".....KLHHHHSHGHLHSLMNK",
+                                "....KMMLLLSMMCLLLMKK..",
+                                "...KLMMKDMDKKKSLSKK...",
+                                "...KKK.KKKK...KKSK....",
+                                "......................",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ]
+                        ],
+                        doberman: [
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                ".............KKK......",
+                                ".........KKKKKMMK.....",
+                                "......KKKDDDKKMMKK....",
+                                ".....KMMMLHLLCMRLRKK..",
+                                "....KRKMHHMHHGHLLMRRNK",
+                                ".....KMMMLHLLCMRLRKK..",
+                                "......KKKDDDKKMMKK....",
+                                ".........KKKKKMMK.....",
+                                ".............KKK......",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "..............KKK.....",
+                                ".........KKKK.KMMK....",
+                                "......KKKDDDKKMMKK....",
+                                "....KRKMMLHLLCMRLRKK..",
+                                ".....KKMHHMHHGHLLMRRNK",
+                                ".....KMMMLHLLCMRLRKK..",
+                                "......KKKDDDKKMMKK....",
+                                ".........KKKK.KMMK....",
+                                "..............KKK.....",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                ".............KKKKT....",
+                                ".........KKKKKMMKRT...",
+                                "......KKKDDKKCMMMKK...",
+                                "....KRKMMLHLLCMRLRKK..",
+                                ".....KKMHHMHHGHLLMRRNK",
+                                ".....KMMMLHLLCMRLRKK..",
+                                "...KRRKKDDDDKKMMKK....",
+                                "...KTT...KRRK.KMMK....",
+                                "..........KTT.KKK.....",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                ".............KKK......",
+                                "........KKKKKKMMK.....",
+                                "......KKKDDDKKMMKK....",
+                                ".....KMMMLHLLCMRLRKK..",
+                                "....KRKMHHMHHGHLLMRRNK",
+                                ".....KMMMLHLLCMRLRKK..",
+                                "......KKKDDDKKMMKK....",
+                                "........KKKKKKMMK.....",
+                                ".............KKK......",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "..........KTT.KKK.....",
+                                "...KTT...KRRK.KMMK....",
+                                "...KRRKKDDDDKKMMKK....",
+                                ".....KMMMLHLLCMRLRKK..",
+                                ".....KKMHHMHHGHLLMRRNK",
+                                "....KRKMMLHLLCMRLRKK..",
+                                "......KKKDDKKCMMMKK...",
+                                ".........KKKKKMMKRT...",
+                                ".............KKKKT....",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ],
+                            [
+                                "......................",
+                                "......................",
+                                "......................",
+                                "..............KKK.....",
+                                "........KKKKKKMMK.....",
+                                "......KKKDDDKKMMKK....",
+                                ".....KMMMLHLLCMRLRKK..",
+                                "....KRKMHHMHHGHLLMRRNK",
+                                ".....KMMMLHLLCMRLRKK..",
+                                "......KKKDDDKKMMKK....",
+                                "........KKKKKKMMK.....",
+                                "..............KKK.....",
+                                "......................",
+                                "......................",
+                                "......................"
+                            ]
+                        ]
+                    };
+
+                    const bakeDogSprite = (key, ax, ay, rows, pal) => {
+                        const ph = rows.length;
+                        const pw = rows[0].length;
+                        const imgBuf = ctx.createImageData(pw, ph);
+                        const id = imgBuf.data;
+                        for (let ry = 0; ry < ph; ry++) {
+                            const row = rows[ry];
+                            for (let rx = 0; rx < pw; rx++) {
+                                const c = pal[row[rx]];
+                                if (!c) continue;
+                                const o = (ry * pw + rx) * 4;
+                                id[o] = c[0];
+                                id[o + 1] = c[1];
+                                id[o + 2] = c[2];
+                                id[o + 3] = c[3];
+                            }
+                        }
+                        // 1-ring transparent RGB edge bleed so bilinear sampling stays 100% halo-free
+                        for (let ry = 0; ry < ph; ry++) {
+                            for (let rx = 0; rx < pw; rx++) {
+                                const o = (ry * pw + rx) * 4;
+                                if (id[o + 3] !== 0) continue;
+                                let sr = 0, sg = 0, sb = 0, cnt = 0;
+                                if (rx > 0 && id[o - 1] > 32) { sr += id[o - 4]; sg += id[o - 3]; sb += id[o - 2]; cnt++; }
+                                if (rx + 1 < pw && id[o + 7] > 32) { sr += id[o + 4]; sg += id[o + 5]; sb += id[o + 6]; cnt++; }
+                                if (ry > 0 && id[o - pw * 4 + 3] > 32) { sr += id[o - pw * 4]; sg += id[o - pw * 4 + 1]; sb += id[o - pw * 4 + 2]; cnt++; }
+                                if (ry + 1 < ph && id[o + pw * 4 + 3] > 32) { sr += id[o + pw * 4]; sg += id[o + pw * 4 + 1]; sb += id[o + pw * 4 + 2]; cnt++; }
+                                if (cnt > 0) {
+                                    id[o] = (sr / cnt) | 0;
+                                    id[o + 1] = (sg / cnt) | 0;
+                                    id[o + 2] = (sb / cnt) | 0;
+                                }
+                            }
+                        }
+                        ctx.putImageData(imgBuf, ax, ay);
+                        meta.sprites.objects[key] = [ax, ay, pw, ph];
+                    };
+
+                    let dogCursorX = 12;
+                    const dogAtlasY = 4072;
+                    for (const breedKey of ["golden", "frenchie", "dalmatian", "doberman"]) {
+                        const frames = dogSheets[breedKey];
+                        const pal = dogPals[breedKey];
+                        for (let fi = 0; fi < frames.length; fi++) {
+                            bakeDogSprite(`dog_${breedKey}_${fi}`, dogCursorX, dogAtlasY, frames[fi], pal);
+                            dogCursorX += 26;
+                        }
+                    }
+
+                    // Pixel-art braided leash cord segment (10x5, 1px transparent border + dark braided edges + tintable core)
+                    bakeDogSprite("dog_leash_seg", dogCursorX + 4, dogAtlasY + 4, [
+                        "..........",
+                        ".KKKKKKKK.",
+                        ".KWMWMWMW.",
+                        ".KKKKKKKK.",
+                        ".........."
+                    ], {
+                        K: [34, 28, 26, 225],
+                        M: [196, 192, 188, 250],
+                        W: [255, 255, 255, 255]
+                    });
                 }
 
                 // 7. Post-Render Anti-Fringe Bleed for Custom Sprites (origH <= y < origH + 240)
@@ -11887,9 +12425,9 @@ class RetroRenderer {
                 const pCos = Math.cos(ped.angle);
                 const pSin = Math.sin(ped.angle);
                 const isMovingDog = (ped.speed || 0) > 0.5 || (ped.panicTimer || 0) > 0;
-                const sniffWeave = isMovingDog ? Math.sin(this.time * 2.8 + (ped.animSeed || 0) * 19.0) * 1.8 : 0;
-                const leadDist = isMovingDog ? 13.5 : 8.5;
-                const sideDist = 6.2 + sniffWeave;
+                const sniffWeave = isMovingDog ? Math.sin(this.time * 2.8 + (ped.animSeed || 0) * 19.0) * 1.4 : 0;
+                const leadDist = isMovingDog ? 9.6 : 6.4;
+                const sideDist = 9.4 + sniffWeave;
                 const targetDogX = ped.x + pCos * leadDist - pSin * sideDist;
                 const targetDogY = ped.y + pSin * leadDist + pCos * sideDist;
                 if (ped._dogX === undefined || Math.hypot(targetDogX - ped._dogX, targetDogY - ped._dogY) > 38) {
@@ -11911,93 +12449,124 @@ class RetroRenderer {
                         ped._dogAng = ped.angle + Math.sin(this.time * 2.2 + (ped.animSeed || 0) * 11.0) * 0.10;
                     }
                 }
+                const prevDogX = ped._dogPrevX !== undefined ? ped._dogPrevX : targetDogX;
+                const prevDogY = ped._dogPrevY !== undefined ? ped._dogPrevY : targetDogY;
                 const dogX = ped._dogX;
                 const dogY = ped._dogY;
-                const dogAng = ped._dogAng || ped.angle;
+                const stepMoved = Math.min(4.0, Math.hypot(dogX - prevDogX, dogY - prevDogY));
+                ped._dogPrevX = dogX;
+                ped._dogPrevY = dogY;
+                ped._dogStrideDist = ((ped._dogStrideDist || 0) + (isMovingDog ? Math.max(stepMoved * 0.42, 0.08) : 0)) % 64.0;
+
+                const breed = ped.dogBreed || "GOLDEN";
+                const isCompact = breed === "FRENCHIE";
+                const breedKey = breed === "FRENCHIE" ? "frenchie"
+                    : (breed === "DALMATIAN" ? "dalmatian"
+                        : (breed === "DOBERMAN" ? "doberman" : "golden"));
+
+                // Collar & leash accent tint (matches baked collar color per breed)
+                let cr = 0.88, cg = 0.16, cb = 0.20;
+                if (breed === "FRENCHIE") {
+                    cr = 0.10; cg = 0.82; cb = 0.94;
+                } else if (breed === "DOBERMAN") {
+                    cr = 0.95; cg = 0.76; cb = 0.18;
+                }
+
+                // Select crisp 6-frame GTA 1/2 pixel-art pose:
+                // - Trotting (frames 2..5): 4-pose diagonal quadruped stride driven by distance + panic cadence
+                // - Idle / Sniffing (frames 0..1): gentle wagging tail & alert ear shift
+                let dogFrameIdx = 0;
+                let gaitYaw = 0;
+                if (isMovingDog) {
+                    const trotRate = (ped.panicTimer || 0) > 0 ? 13.5 : 8.6;
+                    const trotPhase = this.time * trotRate + (ped._dogStrideDist || 0) * 0.65 + (ped.animSeed || 0) * 11.0;
+                    dogFrameIdx = 2 + (Math.floor(trotPhase) & 3);
+                    gaitYaw = Math.sin(trotPhase * 1.5708) * 0.045;
+                } else {
+                    const wagPhase = this.time * 4.4 + (ped.animSeed || 0) * 9.0;
+                    dogFrameIdx = (Math.floor(wagPhase) & 1);
+                }
+
+                const dogAng = (ped._dogAng || ped.angle) + gaitYaw;
                 const dCos = Math.cos(dogAng);
                 const dSin = Math.sin(dogAng);
-                const dogZ = pz - 0.008;
+                const dogZ = pz - 0.006;
+                const dogScale = isCompact ? 1.08 : 1.16;
 
-                // Breed palette (Golden Retriever, Cream Frenchie, Spotted Dalmatian, Black/Tan Doberman)
-                const breed = ped.dogBreed || "GOLDEN";
-                let br = 0.90, bg = 0.68, bb = 0.30; // coat
-                let er = 0.72, eg = 0.48, eb = 0.16; // ears/markings
-                let cr = 0.92, cg = 0.16, cb = 0.20; // collar & leash
-                const isCompact = breed === "FRENCHIE";
-                if (breed === "FRENCHIE") {
-                    br = 0.93; bg = 0.86; bb = 0.73;
-                    er = 0.24; eg = 0.20; eb = 0.18;
-                    cr = 0.08; cg = 0.82; cb = 0.96;
-                } else if (breed === "DALMATIAN") {
-                    br = 0.96; bg = 0.97; bb = 0.99;
-                    er = 0.12; eg = 0.13; eb = 0.16;
-                    cr = 0.92; cg = 0.16; cb = 0.22;
-                } else if (breed === "DOBERMAN") {
-                    br = 0.14; bg = 0.15; bb = 0.18;
-                    er = 0.78; eg = 0.45; eb = 0.20;
-                    cr = 0.96; cg = 0.78; cb = 0.18;
-                }
-
-                // 1) 2-segment sagging leash from pedestrian's right hand to the dog's collar
+                // 1) Subtle 2-segment sagging leash from pedestrian's right hand to the inner side of the dog's collar
+                //    (drawn at dogZ - 0.001 BEFORE the dog sprite so the cord NEVER overlaps the dog's dorsal coat!)
                 const handX = ped.x + pCos * 3.2 - pSin * 5.0;
                 const handY = ped.y + pSin * 3.2 + pCos * 5.0;
-                const colX = dogX + dCos * (isCompact ? 2.2 : 2.8);
-                const colY = dogY + dSin * (isCompact ? 2.2 : 2.8);
-                const midLX = (handX + colX) * 0.5 - pSin * 1.4;
-                const midLY = (handY + colY) * 0.5 + pCos * 1.4;
+                const colOffset = (isCompact ? 1.5 : 2.5) * dogScale;
+                const colX = dogX + dCos * colOffset + dSin * 1.9;
+                const colY = dogY + dSin * colOffset - dCos * 1.9;
+                const midLX = (handX + colX) * 0.5 - pSin * 0.9;
+                const midLY = (handY + colY) * 0.5 + pCos * 0.9;
                 const l1Len = Math.hypot(midLX - handX, midLY - handY);
                 const l2Len = Math.hypot(colX - midLX, colY - midLY);
-                if (l1Len > 0.2 && l1Len < 28) {
-                    this.pushSolidQuad3D((handX + midLX) * 0.5, (handY + midLY) * 0.5, dogZ + 0.005, l1Len + 0.6, 1.05, Math.atan2(midLY - handY, midLX - handX), 0.18, 0.16, 0.15, 0.88, pedDrawOrder);
+                const leashRect = this.gta1Meta && this.gta1Meta.sprites && this.gta1Meta.sprites.objects && this.gta1Meta.sprites.objects["dog_leash_seg"];
+                if (l1Len > 0.2 && l1Len < 30) {
+                    const l1Ang = Math.atan2(midLY - handY, midLX - handX);
+                    const l1Cx = (handX + midLX) * 0.5;
+                    const l1Cy = (handY + midLY) * 0.5;
+                    if (leashRect) {
+                        const u0 = leashRect._u0 !== undefined ? leashRect._u0 : ((leashRect[0] + 0.35) / (this.spritesTexW || 2048));
+                        const v0 = leashRect._v0 !== undefined ? leashRect._v0 : ((leashRect[1] + 0.35) / (this.spritesTexH || 4096));
+                        const u1 = leashRect._u1 !== undefined ? leashRect._u1 : ((leashRect[0] + leashRect[2] - 0.35) / (this.spritesTexW || 2048));
+                        const v1 = leashRect._v1 !== undefined ? leashRect._v1 : ((leashRect[1] + leashRect[3] - 0.35) / (this.spritesTexH || 4096));
+                        this.pushSpriteQuad3D(l1Cx, l1Cy, dogZ - 0.001, l1Len + 0.6, 1.45, l1Ang, u0, v0, u1, v1, 0.36, 0.28, 0.24, 0.88, pedDrawOrder);
+                    } else {
+                        this.pushSolidQuad3D(l1Cx, l1Cy, dogZ - 0.001, l1Len + 0.5, 0.95, l1Ang, 0.18, 0.16, 0.15, 0.82, pedDrawOrder);
+                    }
                 }
-                if (l2Len > 0.2 && l2Len < 28) {
-                    this.pushSolidQuad3D((midLX + colX) * 0.5, (midLY + colY) * 0.5, dogZ + 0.005, l2Len + 0.6, 1.05, Math.atan2(colY - midLY, colX - midLX), cr, cg, cb, 0.92, pedDrawOrder);
+                if (l2Len > 0.2 && l2Len < 30) {
+                    const l2Ang = Math.atan2(colY - midLY, colX - midLX);
+                    const l2Cx = (midLX + colX) * 0.5;
+                    const l2Cy = (midLY + colY) * 0.5;
+                    if (leashRect) {
+                        const u0 = leashRect._u0 !== undefined ? leashRect._u0 : ((leashRect[0] + 0.35) / (this.spritesTexW || 2048));
+                        const v0 = leashRect._v0 !== undefined ? leashRect._v0 : ((leashRect[1] + 0.35) / (this.spritesTexH || 4096));
+                        const u1 = leashRect._u1 !== undefined ? leashRect._u1 : ((leashRect[0] + leashRect[2] - 0.35) / (this.spritesTexW || 2048));
+                        const v1 = leashRect._v1 !== undefined ? leashRect._v1 : ((leashRect[1] + leashRect[3] - 0.35) / (this.spritesTexH || 4096));
+                        this.pushSpriteQuad3D(l2Cx, l2Cy, dogZ - 0.001, l2Len + 0.6, 1.45, l2Ang, u0, v0, u1, v1, cr, cg, cb, 0.90, pedDrawOrder);
+                    } else {
+                        this.pushSolidQuad3D(l2Cx, l2Cy, dogZ - 0.001, l2Len + 0.5, 0.95, l2Ang, cr, cg, cb, 0.86, pedDrawOrder);
+                    }
                 }
 
-                // 2) Solar contact shadow under the dog
-                this.pushSolidQuad3D(dogX + sunCos * 2.2, dogY + sunSin * 2.2, pz - 0.024, isCompact ? 7.2 : 9.0, isCompact ? 4.8 : 5.2, dogAng, 0.02, 0.03, 0.05, sunShadowAlpha * 0.85, SPRITE_DRAW_ORDER.TIRE_MARKS);
-
-                // 3) Animated 4 trotting paws
-                const pawPhase = isMovingDog ? (this.time * ((ped.panicTimer || 0) > 0 ? 18.0 : 11.5) + (ped.animSeed || 0) * 13.0) : 0;
-                const stride = isMovingDog ? Math.sin(pawPhase) * 1.8 : 0;
-                const halfLen = isCompact ? 2.4 : 3.2;
-                const halfWid = isCompact ? 2.0 : 2.1;
-                // Front-left & rear-right (+stride), front-right & rear-left (-stride)
-                this.pushSolidQuad3D(dogX + dCos * (halfLen + stride) - dSin * (-halfWid), dogY + dSin * (halfLen + stride) + dCos * (-halfWid), dogZ - 0.004, 2.2, 1.5, dogAng, er, eg, eb, 0.96, pedDrawOrder);
-                this.pushSolidQuad3D(dogX + dCos * (halfLen - stride) - dSin * halfWid, dogY + dSin * (halfLen - stride) + dCos * halfWid, dogZ - 0.004, 2.2, 1.5, dogAng, er, eg, eb, 0.96, pedDrawOrder);
-                this.pushSolidQuad3D(dogX + dCos * (-halfLen - stride) - dSin * (-halfWid), dogY + dSin * (-halfLen - stride) + dCos * (-halfWid), dogZ - 0.004, 2.2, 1.5, dogAng, er, eg, eb, 0.96, pedDrawOrder);
-                this.pushSolidQuad3D(dogX + dCos * (-halfLen + stride) - dSin * halfWid, dogY + dSin * (-halfLen + stride) + dCos * halfWid, dogZ - 0.004, 2.2, 1.5, dogAng, er, eg, eb, 0.96, pedDrawOrder);
-
-                // 4) Wagging tail at rear
-                const tailWag = Math.sin(this.time * 14.5 + (ped.animSeed || 0) * 9.0) * 0.48;
-                const tailAng = dogAng + Math.PI + tailWag;
-                const tailBaseX = dogX - dCos * (isCompact ? 3.2 : 4.4);
-                const tailBaseY = dogY - dSin * (isCompact ? 3.2 : 4.4);
-                const tailLen = isCompact ? 1.8 : 3.4;
-                this.pushSolidQuad3D(tailBaseX + Math.cos(tailAng) * (tailLen * 0.45), tailBaseY + Math.sin(tailAng) * (tailLen * 0.45), dogZ + 0.001, tailLen, 1.4, tailAng, br, bg, bb, 0.98, pedDrawOrder);
-
-                // 5) Torso, Dalmatian spots, collar, head, ears & dark nose tip
-                this.pushSolidQuad3D(dogX, dogY, dogZ, isCompact ? 6.2 : 7.8, isCompact ? 4.4 : 4.2, dogAng, br, bg, bb, 0.99, pedDrawOrder);
-                if (breed === "DALMATIAN") {
-                    this.pushSolidQuad3D(dogX + dCos * 0.8 - dSin * 0.9, dogY + dSin * 0.8 + dCos * 0.9, dogZ + 0.001, 1.8, 1.6, dogAng + 0.3, 0.10, 0.11, 0.14, 0.96, pedDrawOrder);
-                    this.pushSolidQuad3D(dogX - dCos * 1.7 + dSin * 0.8, dogY - dSin * 1.7 - dCos * 0.8, dogZ + 0.001, 2.0, 1.6, dogAng - 0.2, 0.10, 0.11, 0.14, 0.96, pedDrawOrder);
+                // 2) Authentic 1997/1999 GTA Pixel-Art Companion Dog Sprite + Exact Pose-Matched Solar Silhouette Shadow!
+                const dogSprKey = `dog_${breedKey}_${dogFrameIdx}`;
+                const dogRect = this.gta1Meta && this.gta1Meta.sprites && this.gta1Meta.sprites.objects && this.gta1Meta.sprites.objects[dogSprKey];
+                if (dogRect) {
+                    if (nfGlobal < 0.88) {
+                        this.pushAtlasSprite3D(
+                            dogRect,
+                            dogX + sunCos * 2.6,
+                            dogY + sunSin * 2.6,
+                            pz - 0.023,
+                            dogAng,
+                            dogScale * 0.96,
+                            SPRITE_DRAW_ORDER.TIRE_MARKS,
+                            0.02,
+                            0.03,
+                            0.06,
+                            sunShadowAlpha * 0.98
+                        );
+                    }
+                    this.pushAtlasSprite3D(
+                        dogRect,
+                        dogX,
+                        dogY,
+                        dogZ,
+                        dogAng,
+                        dogScale,
+                        pedDrawOrder,
+                        1.0,
+                        1.0,
+                        1.0,
+                        1.0
+                    );
                 }
-                // Collar band
-                this.pushSolidQuad3D(colX, colY, dogZ + 0.002, 1.6, isCompact ? 4.4 : 4.0, dogAng, cr, cg, cb, 0.98, pedDrawOrder);
-                // Head & Snout
-                const headDist = isCompact ? 3.4 : 4.4;
-                const headX = dogX + dCos * headDist;
-                const headY = dogY + dSin * headDist;
-                this.pushSolidQuad3D(headX, headY, dogZ + 0.003, isCompact ? 3.6 : 4.2, isCompact ? 4.0 : 3.6, dogAng, br, bg, bb, 0.99, pedDrawOrder);
-                // Snout & black nose button
-                const snoutX = headX + dCos * (isCompact ? 1.5 : 2.3);
-                const snoutY = headY + dSin * (isCompact ? 1.5 : 2.3);
-                this.pushSolidQuad3D(snoutX, snoutY, dogZ + 0.0035, isCompact ? 1.6 : 2.4, isCompact ? 2.6 : 2.2, dogAng, breed === "DOBERMAN" ? er : br * 0.94, breed === "DOBERMAN" ? eg : bg * 0.94, breed === "DOBERMAN" ? eb : bb * 0.94, 0.99, pedDrawOrder);
-                this.pushSolidQuad3D(snoutX + dCos * 0.9, snoutY + dSin * 0.9, dogZ + 0.004, 1.2, 1.3, dogAng, 0.08, 0.08, 0.10, 0.99, pedDrawOrder);
-                // Left & Right Ears
-                const earSpread = isCompact ? 1.9 : 1.8;
-                this.pushSolidQuad3D(headX - dCos * 0.4 - dSin * (-earSpread), headY - dSin * 0.4 + dCos * (-earSpread), dogZ + 0.004, 2.1, 1.4, dogAng - 0.25, er, eg, eb, 0.98, pedDrawOrder);
-                this.pushSolidQuad3D(headX - dCos * 0.4 - dSin * earSpread, headY - dSin * 0.4 + dCos * earSpread, dogZ + 0.004, 2.1, 1.4, dogAng + 0.25, er, eg, eb, 0.98, pedDrawOrder);
             }
 
             // VCFD On-Foot Firefighter brass hose nozzle + coupled yellow canvas supply line to his Fire Engine!
