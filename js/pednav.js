@@ -538,7 +538,8 @@ const PedNav = (function () {
                     if (!seen.has(nk)) { seen.add(nk); queue.push(nk); }
                 }
             }
-            good = seen.size >= 160;
+            const minComponent = (by >= 380 && nav.map && nav.map.islandTownWalkMask && nav.map.islandTownWalkMask[key] === 1) ? 44 : (by >= 380 ? 48 : 160);
+            good = seen.size >= minComponent;
         }
         if (spawnCache.size > 60000) spawnCache.clear();
         if (seen) {

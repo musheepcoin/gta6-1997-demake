@@ -97,10 +97,12 @@ function initServerMapAndRoadTopology() {
                     const nav = serverMap.getNavigationBlock(bx, by, z);
                     if (!nav) continue;
                     const isHotspot =
-                        (bx >= 400 && bx <= 452 && by >= 40 && by <= 365) || // Ocean Drive, Collins Ave, Española Way, South Beach
+                        (bx >= 400 && bx <= 456 && by >= 40 && by <= 365) || // Ocean Drive, Collins Ave, North Beach & Nine1Nine
                         (bx >= 325 && bx <= 405 && by >= 118 && by <= 220) || // Star Island & Venetian Isles
-                        (bx >= 255 && bx <= 345 && by >= 105 && by <= 295) || // Downtown & Little Cuba
-                        (bx >= 165 && bx <= 265 && by >= 95 && by <= 210);    // Wynwood & Mambas Stadium
+                        (bx >= 170 && bx <= 345 && by >= 95 && by <= 372) ||  // Downtown, Brickell, Wynwood, Mambas Stadium & South Little Cuba
+                        (bx >= 64 && bx <= 165 && by >= 292 && by <= 299) ||  // VCIA International Airport Terminal Curb
+                        (bx >= 50 && bx <= 92 && by >= 200 && by <= 230) ||   // Port Gellhorn & Hank's Waffles Strip
+                        (bx >= 192 && bx <= 440 && by >= 386 && by <= 482);   // Leonida Keys Overseas Highway & Conch Towns
                     if (nav.groundType === global.GROUND_TYPE.ROAD && !nav.isRailway && !nav.isParkingBay) {
                         const lidZ1 = serverMap.getBlockInfo ? serverMap.getBlockInfo(bx, by, 1).lid : 0;
                         const bits = (nav.up ? 1 : 0) + (nav.down ? 1 : 0) + (nav.left ? 1 : 0) + (nav.right ? 1 : 0);

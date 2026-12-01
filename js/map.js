@@ -2288,7 +2288,32 @@ class LeonidaMap {
             { c: 448.38, r: 262.5, kind: "CONGA_SALSA_CIRCLE", exactPos: true },
             { c: 448.38, r: 296.5, kind: "CONGA_SALSA_CIRCLE", exactPos: true },
             { c: 288.5,  r: 250.5, kind: "CONGA_SALSA_CIRCLE" },
-            { c: 308.5,  r: 266.5, kind: "CONGA_SALSA_CIRCLE" }
+            { c: 308.5,  r: 266.5, kind: "CONGA_SALSA_CIRCLE" },
+            // South Little Cuba / Calle Ocho Sud (r = 300..336): Domino Tables, Ventanita Carts & Salsa
+            { c: 252.5,  r: 304.5, kind: "LITTLE_CUBA_CROWD" },
+            { c: 268.5,  r: 312.5, kind: "LITTLE_CUBA_CROWD" },
+            { c: 244.5,  r: 320.5, kind: "CONGA_SALSA_CIRCLE" },
+            { c: 260.5,  r: 316.5, kind: "STREET_FOOD_VENDOR_SCENE" },
+            // Club Nine1Nine (North Beach VIP Nightclub): Velvet-Rope Bouncer Queue & Late-Night Taco Cart
+            { c: 439.5,  r: 79.2,  kind: "CLUB_VIP_LINE" },
+            { c: 444.5,  r: 80.5,  kind: "STREET_FOOD_VENDOR_SCENE" },
+            { c: 443.5,  r: 96.5,  kind: "FASHION_PHOTO_SHOOT" },
+            // Mambas Stadium Concourse (Hard Rock Stadium Tailgate & Fan Plazas)
+            { c: 184.5,  r: 162.5, kind: "STREET_FOOD_VENDOR_SCENE" },
+            { c: 192.5,  r: 162.5, kind: "WYNWOOD_CYPHER" },
+            { c: 188.5,  r: 182.2, kind: "STREET_FOOD_VENDOR_SCENE" },
+            // VCIA International Airport Terminal Curbside Coffee / Refreshment Kiosks
+            { c: 96.5,   r: 293.4, kind: "STREET_FOOD_VENDOR_SCENE" },
+            { c: 138.5,  r: 293.4, kind: "STREET_FOOD_VENDOR_SCENE" },
+            // Port Gellhorn & Hank's Waffles Highway Strip Stand
+            { c: 82.5,   r: 214.5, kind: "STREET_FOOD_VENDOR_SCENE" },
+            // Leonida Keys Island Towns (Key West Sloppy Joe's / Rusty Anchor Bar, Islamorada, Marathon, Key Largo)
+            { c: 215.5,  r: 469.5, kind: "BOARDWALK_BUSKER", allowFieldTown: true },
+            { c: 209.5,  r: 472.5, kind: "STREET_FOOD_VENDOR_SCENE", allowFieldTown: true },
+            { c: 197.5,  r: 443.5, kind: "BOARDWALK_BUSKER", allowFieldTown: true },
+            { c: 361.5,  r: 447.5, kind: "STREET_FOOD_VENDOR_SCENE", allowFieldTown: true },
+            { c: 323.5,  r: 469.5, kind: "BOARDWALK_BUSKER", allowFieldTown: true },
+            { c: 431.5,  r: 387.5, kind: "STREET_FOOD_VENDOR_SCENE", allowFieldTown: true }
         ];
         for (let ei = 0; ei < rawStreetEvents.length; ei++) {
             const ev = rawStreetEvents[ei];
@@ -2315,8 +2340,9 @@ class LeonidaMap {
                 if (this.streetEvents.some(other => Math.hypot(other.x - rawX, other.y - rawY) < 48)) continue;
                 this.streetEvents.push({ x: rawX, y: rawY, z: 2.0, kind: ev.kind, ang: ev.ang, seed: ei * 1.9 });
             } else {
-                const sp = snapToVerifiedPed(rawX, rawY, 5, true);
+                const sp = snapToVerifiedPed(rawX, rawY, 5, !ev.allowFieldTown);
                 if (!sp) continue;
+                if (ev.allowFieldTown && Array.isArray(this.vicePalms) && this.vicePalms.some(pm => Math.hypot(pm.x - sp.x, pm.y - sp.y) < 38)) continue;
                 if (ev.kind === "LITTLE_CUBA_CROWD") {
                     const sc = Math.floor(sp.x / TILE_SIZE);
                     const sr = Math.floor(sp.y / TILE_SIZE);
@@ -3354,6 +3380,72 @@ class LeonidaMap {
             }
         }
 
+        // 3A-2. Precompute O(1) Island Town & Outpost Walkable Field Mask ("this.islandTownWalkMask")
+        //       Marks flat z=2 GROUND_TYPE.FIELD tiles within 10 tiles of island buildings, conch stilt lodges,
+        //       tiki bars, Bayou Catfish Dock, or ranger lookout towers in the Keys / Grassrivers (r >= 375) & Mount Kalaga (c <= 155, r <= 52),
+        //       enabling town life, coastal globe lamps & sandy pull-offs while keeping open-water bridges & deep swamp at 0!
+        this.islandTownWalkMask = new Uint8Array(MAP_ROWS * MAP_COLS);
+        {
+            const townAnchors = [
+                [116, 399], // Grassrivers Bayou Catfish Dock
+                [135, 24]   // Mount Kalaga Fire Lookout & Ranger Cabin
+            ];
+            for (let ar = 12; ar < MAP_ROWS - 6; ar++) {
+                if (ar > 52 && ar < 375) continue;
+                for (let ac = 12; ac < MAP_COLS - 6; ac++) {
+                    if (ar <= 52 && ac > 155) continue;
+                    if (this.surfaceGround[ar * MAP_COLS + ac] === GROUND_TYPE.BUILDING) {
+                        townAnchors.push([ac, ar]);
+                    }
+                }
+            }
+            if (Array.isArray(this.tikiBars)) {
+                for (let ti = 0; ti < this.tikiBars.length; ti++) {
+                    const tb = this.tikiBars[ti];
+                    const tc = Math.floor(tb.x / TILE_SIZE);
+                    const tr = Math.floor(tb.y / TILE_SIZE);
+                    if (tr >= 375) townAnchors.push([tc, tr]);
+                }
+            }
+            if (Array.isArray(this.wildernessCamps)) {
+                for (let wi = 0; wi < this.wildernessCamps.length; wi++) {
+                    const wc = this.wildernessCamps[wi];
+                    townAnchors.push([Math.floor(wc.x / TILE_SIZE), Math.floor(wc.y / TILE_SIZE)]);
+                }
+            }
+            if (Array.isArray(this.residentialHouses)) {
+                for (let hi = 0; hi < this.residentialHouses.length; hi++) {
+                    const rh = this.residentialHouses[hi];
+                    const rc = Math.floor((rh.x !== undefined ? rh.x : rh.c * TILE_SIZE) / TILE_SIZE);
+                    const rr = Math.floor((rh.y !== undefined ? rh.y : rh.r * TILE_SIZE) / TILE_SIZE);
+                    if (rr >= 375 || (rc <= 155 && rr <= 52)) townAnchors.push([rc, rr]);
+                }
+            }
+            for (let ai = 0; ai < townAnchors.length; ai++) {
+                const [ac, ar] = townAnchors[ai];
+                for (let dr = -10; dr <= 10; dr++) {
+                    const nr = ar + dr;
+                    if (nr < 4 || nr >= MAP_ROWS - 4) continue;
+                    for (let dc = -10; dc <= 10; dc++) {
+                        if (dc * dc + dr * dr > 104) continue;
+                        const nc = ac + dc;
+                        if (nc < 4 || nc >= MAP_COLS - 4) continue;
+                        const nIdx = nr * MAP_COLS + nc;
+                        if (this.islandTownWalkMask[nIdx] === 1) continue;
+                        if (this.isRestrictedNoTrafficZone(nc, nr)) continue;
+                        if (this.surfaceGround[nIdx] !== GROUND_TYPE.FIELD) continue;
+                        if ((this.surfaceLayer[nIdx] || 2) !== 2) continue;
+                        if ((this.bridgeMask && this.bridgeMask[nIdx]) || (this.bridgeRampMask && this.bridgeRampMask[nIdx])) continue;
+                        const b2 = this.getBlockInfo(nc, nr, 2);
+                        if (b2 && b2.lid !== 0) continue;
+                        const b1 = this.getBlockInfo(nc, nr, 1);
+                        if (!b1 || b1.lid === 69 || b1.lid === 77) continue;
+                        this.islandTownWalkMask[nIdx] = 1;
+                    }
+                }
+            }
+        }
+
         // 3B. Build City-Wide Off-Street Surface Parking Lots, Recessed Curbside Parking Bays & 3D Parking Meters
         //     FIRST so streetlamps, traffic signals, flora, and 3D street props can respect exact bay boundaries!
         this.curbParkingBays = this.buildCurbsideParkingBays();
@@ -3542,7 +3634,10 @@ class LeonidaMap {
                 // District-authentic GTA 2 / Vice City warm yellow/sodium streetlamp style
                 let style = "BOULEVARD_GOLD";
                 let colorType = "AMBER";
-                if (c >= MAP_X_256[202] && c <= MAP_X_256[223]) {
+                if (c >= 430 && r <= 45) {
+                    style = "SODIUM_HIGHWAY";
+                    colorType = "SODIUM";
+                } else if (c >= MAP_X_256[202] && c <= MAP_X_256[223]) {
                     style = "ART_DECO_NEON";
                     colorType = "AMBER";
                 } else if (c >= MAP_X_256[152] && c <= MAP_X_256[201]) {
@@ -3599,6 +3694,52 @@ class LeonidaMap {
                         armAngle: Math.PI * 0.5,
                         style: "PROMENADE_TWIN",
                         colorType: "AMBER"
+                    });
+                }
+            }
+        }
+
+        // Add Historic Coastal Globe Streetlamps ("STAR_RESORT") strictly inside the 6 Leonida Keys Conch Island Towns
+        // (c >= 190, r = 386..485 where islandTownWalkMask === 1 — NEVER on Overseas Highway open-water bridges or in Grassrivers swamp!)
+        if (this.islandTownWalkMask) {
+            for (let r = 386; r <= 485; r++) {
+                for (let c = 190; c <= 445; c++) {
+                    const idx = r * MAP_COLS + c;
+                    if (this.islandTownWalkMask[idx] !== 1) continue;
+                    let dc = 0, dr = 0, rCount = 0;
+                    for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                        const nIdx = (r + oy) * MAP_COLS + (c + ox);
+                        if (this.surfaceGround[nIdx] === GROUND_TYPE.ROAD && !(this.bridgeMask && this.bridgeMask[nIdx]) && !(this.bridgeRampMask && this.bridgeRampMask[nIdx])) {
+                            dc = ox;
+                            dr = oy;
+                            rCount++;
+                        }
+                    }
+                    if (rCount !== 1) continue;
+                    if (dc === 0 && dr < 0) continue; // single-sided on E-W island stretches
+                    const coord = dc !== 0 ? r : c;
+                    if ((coord % 8) !== 3) continue;
+                    const roadLid = this.getBlockInfo(c + dc, r + dr, 1)?.lid || 0;
+                    if (roadLid === 24 || roadLid === 25) continue;
+                    const baseX = (c + 0.5) * TILE_SIZE + dc * 18.0;
+                    const baseY = (r + 0.5) * TILE_SIZE + dr * 18.0;
+                    if (this.streetlights.some(sl => Math.hypot(sl.baseX - baseX, sl.baseY - baseY) < 5.5 * TILE_SIZE)) continue;
+                    if (Array.isArray(this.curbParkingStrips) && this.curbParkingStrips.some(st => st.isHorizontal
+                        ? (st.r === r && baseX >= st.xMin - 22 && baseX <= st.xMax + 22)
+                        : (st.c === c && baseY >= st.yMin - 22 && baseY <= st.yMax + 22)
+                    )) continue;
+                    if (Array.isArray(this.interiors) && this.interiors.some(it => Math.hypot(it.doorX - baseX, it.doorY - baseY) < 56)) continue;
+                    this.streetlights.push({
+                        c,
+                        r,
+                        baseX,
+                        baseY,
+                        headX: baseX + dc * 14.0,
+                        headY: baseY + dr * 14.0,
+                        z: this.surfaceLayer[idx] || 2.0,
+                        armAngle: Math.atan2(dr, dc),
+                        style: "STAR_RESORT",
+                        colorType: "GOLD"
                     });
                 }
             }
@@ -3873,6 +4014,24 @@ class LeonidaMap {
             });
         }
 
+        // E. Key West ("The Rusty Anchor Bar") & Islamorada Conch Resort Outdoor Umbrella Tables
+        for (const [kc, kr, kTheme] of [
+            [212.4, 470.4, "CYAN"],
+            [218.2, 470.4, "PINK"],
+            [358.4, 448.4, "CYAN"],
+            [363.6, 448.4, "PINK"]
+        ]) {
+            const kx = kc * TILE_SIZE;
+            const ky = kr * TILE_SIZE;
+            const kIdx = Math.floor(kr) * MAP_COLS + Math.floor(kc);
+            const kGt = this.surfaceGround[kIdx];
+            if (kGt !== GROUND_TYPE.FIELD && kGt !== GROUND_TYPE.PAWEMENT) continue;
+            if (Array.isArray(this.interiors) && this.interiors.some(i => Math.hypot(i.doorX - kx, i.doorY - ky) < 58)) continue;
+            if (Array.isArray(this.vicePalms) && this.vicePalms.some(p => Math.hypot(p.x - kx, p.y - ky) < 42)) continue;
+            if (Array.isArray(this.streetEvents) && this.streetEvents.some(ev => Math.hypot(ev.x - kx, ev.y - ky) < 48)) continue;
+            this.viceStreetDetails.push({ kind: "CAFE_TABLE", x: kx, y: ky, z: 2.0, theme: kTheme });
+        }
+
         // 16 Official GTA 6 (State of Leonida & Vice City) Bespoke Landmarks
         this.landmarks = this.buildGta6Landmarks();
         if (Array.isArray(this.interiors) && Array.isArray(this.residentialHouses)) {
@@ -4101,21 +4260,31 @@ class LeonidaMap {
         if (!this.surfaceGround || !this.surfaceLayer) return bays;
 
         const districtLimits = {
-            OCEAN_DRIVE: 255,
-            SOBE_COLLINS_WASH: 265,
-            STAR_VENETIAN: 32,
-            DOWNTOWN_CUBA: 340,
-            HAITI_WYNWOOD: 255,
-            PORT_GELLHORN: 175,
-            LEONIDA_KEYS: 32
+            OCEAN_DRIVE: 260,
+            SOBE_COLLINS_WASH: 295,
+            SERA_SPACE: 28,
+            STAR_VENETIAN: 34,
+            NORTH_SHORES: 64,
+            DOWNTOWN_CUBA: 395,
+            HAITI_WYNWOOD: 285,
+            VCIA_TERMINAL: 36,
+            AMBROSIA_SUGAR: 24,
+            PORT_GELLHORN: 235,
+            GRASSRIVERS_MUD: 42,
+            LEONIDA_KEYS: 68
         };
         const districtCounts = {
             OCEAN_DRIVE: 0,
             SOBE_COLLINS_WASH: 0,
+            SERA_SPACE: 0,
             STAR_VENETIAN: 0,
+            NORTH_SHORES: 0,
             DOWNTOWN_CUBA: 0,
             HAITI_WYNWOOD: 0,
+            VCIA_TERMINAL: 0,
+            AMBROSIA_SUGAR: 0,
             PORT_GELLHORN: 0,
+            GRASSRIVERS_MUD: 0,
             LEONIDA_KEYS: 0
         };
         // Standard-length vehicles (48..54px) so every parked vehicle fits strictly inside its 64px painted stall box!
@@ -4130,9 +4299,17 @@ class LeonidaMap {
                 "BANSHEE_GT", "VICE_CAB", "HARLEY_BIKE", "SUPERBIKE",
                 "LELAND_SEDAN", "REGAL_SEDAN", "SILVER_ROADSTER", "MINT_STALLION"
             ],
+            SERA_SPACE: [
+                "LELAND_SEDAN", "REGAL_SEDAN", "GATOR_4X4", "BOXVILLE_VAN",
+                "PICKUP_TRUCK", "MUNDANO_WAGON", "VCPD_CRUISER", "COSSIE_RS"
+            ],
             STAR_VENETIAN: [
                 "VICE_CHEETAH", "PENETRATOR_GT", "STINGER_CABRIO", "TURISMO_CABRIO",
                 "PORKA_TURBO", "SILVER_ROADSTER", "BANSHEE_GT", "COSSIE_RS"
+            ],
+            NORTH_SHORES: [
+                "STINGER_CABRIO", "TURISMO_CABRIO", "GATOR_4X4", "SILVER_ROADSTER",
+                "PORKA_TURBO", "REGAL_SEDAN", "LELAND_SEDAN", "MINT_STALLION"
             ],
             DOWNTOWN_CUBA: [
                 "LELAND_SEDAN", "REGAL_SEDAN", "VICE_CAB", "BANSHEE_GT",
@@ -4144,14 +4321,26 @@ class LeonidaMap {
                 "BEETLE_BUG", "PICKUP_TRUCK", "CAMPER_PICKUP", "BOXVILLE_VAN",
                 "HOTDOG_VAN", "HARLEY_BIKE", "VICE_CAB", "MUNDANO_WAGON"
             ],
+            VCIA_TERMINAL: [
+                "VICE_CAB", "VICE_CAB", "VICE_CAB", "VICE_CAB", "GATOR_4X4",
+                "BOXVILLE_VAN", "REGAL_SEDAN", "LELAND_SEDAN", "VCPD_CRUISER"
+            ],
+            AMBROSIA_SUGAR: [
+                "PICKUP_TRUCK", "PICKUP_TRUCK", "CAMPER_PICKUP", "GATOR_4X4",
+                "BOXVILLE_VAN", "HARLEY_BIKE", "FJORD_FASTBACK"
+            ],
             PORT_GELLHORN: [
                 "PICKUP_TRUCK", "CAMPER_PICKUP", "GATOR_4X4", "CHALLENGER_RT",
                 "TULIP_MUSCLE", "FJORD_FASTBACK", "BOXVILLE_VAN", "HARLEY_BIKE",
                 "VCPD_CRUISER", "MUNDANO_WAGON", "BEETLE_BUG"
             ],
+            GRASSRIVERS_MUD: [
+                "PICKUP_TRUCK", "CAMPER_PICKUP", "GATOR_4X4", "GATOR_4X4",
+                "HARLEY_BIKE", "CHALLENGER_RT", "TULIP_MUSCLE", "FJORD_FASTBACK"
+            ],
             LEONIDA_KEYS: [
                 "CAMPER_PICKUP", "PICKUP_TRUCK", "STINGER_CABRIO", "MINT_STALLION",
-                "BEETLE_BUG", "GATOR_4X4", "HARLEY_BIKE", "TURISMO_CABRIO"
+                "BEETLE_BUG", "GATOR_4X4", "HARLEY_BIKE", "TURISMO_CABRIO", "SILVER_ROADSTER"
             ]
         };
 
@@ -4251,22 +4440,28 @@ class LeonidaMap {
         };
 
         const classifyDistrict = (c, r) => {
+            if (c >= 425 && r >= 16 && r <= 45) return "SERA_SPACE";
             if ((c === 444 || c === 447) && r >= 76 && r <= 360) return "OCEAN_DRIVE";
-            if (c >= 415 && r >= 44 && r <= 364) return "SOBE_COLLINS_WASH";
-            if (c >= 325 && c < 415 && r >= 115 && r <= 230) return "STAR_VENETIAN";
-            if (c >= 235 && c < 325 && r >= 52 && r <= 365) return "DOWNTOWN_CUBA";
-            if (c >= 175 && c < 235 && r >= 52 && r <= 365) return "HAITI_WYNWOOD";
-            if (c >= 36 && c < 175 && r >= 52 && r <= 365) return "PORT_GELLHORN";
-            if (c >= 185 && c <= 415 && r >= 435 && r <= 480) return "LEONIDA_KEYS";
+            if (c >= 408 && r >= 46 && r <= 368) return "SOBE_COLLINS_WASH";
+            if (c >= 325 && c < 408 && r >= 115 && r <= 230) return "STAR_VENETIAN";
+            if (c >= 64 && c <= 169 && r >= 286 && r <= 298) return "VCIA_TERMINAL";
+            if (c >= 135 && c <= 172 && r >= 90 && r <= 165) return "AMBROSIA_SUGAR";
+            if (c >= 150 && c <= 332 && r >= 18 && r <= 78) return "NORTH_SHORES";
+            if (c >= 235 && c < 325 && r >= 79 && r <= 375) return "DOWNTOWN_CUBA";
+            if (c >= 170 && c < 235 && r >= 79 && r <= 375) return "HAITI_WYNWOOD";
+            if (c >= 35 && c < 170 && r >= 50 && r <= 285) return "PORT_GELLHORN";
+            if (c >= 20 && c < 180 && r >= 376 && r <= 500) return "GRASSRIVERS_MUD";
+            if (c >= 180 && c <= 465 && r >= 376 && r <= 500) return "LEONIDA_KEYS";
+            if (c < 150 && r <= 49) return "GRASSRIVERS_MUD";
             return null;
         };
 
         // =========================================================================
-        // 1A) Discover Vice Beach 4x2 Hotel Courtyard Surface Parking Lots (x0 = 429 & 439)
+        // 1A) Discover Vice Beach & North Beach 4x2 Hotel Courtyard Surface Parking Lots (x0 = 429 & 439)
         //     Staggered with >= 22-tile spacing so courtyards feel organic rather than cloned on every block
         // =========================================================================
         for (const x0 of [429, 439]) {
-            for (let y = 78; y <= 354; y++) {
+            for (let y = 54; y <= 354; y++) {
                 if (this.surfaceParkingLots.some((lot) => Math.hypot(lot.x0 - x0, lot.y0 - y) < 22)) {
                     continue;
                 }
@@ -4358,14 +4553,14 @@ class LeonidaMap {
             }
         }
 
-        // 1C) Discover Mainland 3x4 Off-Street Surface Parking Lots (Downtown, Little Cuba, Little Haiti, Wynwood, Port Gellhorn)
+        // 1C) Discover Mainland 3x4 Off-Street Surface Parking Lots (Downtown, Little Cuba, Little Haiti, Wynwood, Port Gellhorn, North Shores)
         let mainlandLotsCount = 0;
-        for (let y = 52; y <= 352 && mainlandLotsCount < 22; y += 2) {
-            for (let x = 40; x <= 420 && mainlandLotsCount < 22; x += 2) {
+        for (let y = 44; y <= 368 && mainlandLotsCount < 34; y += 2) {
+            for (let x = 40; x <= 420 && mainlandLotsCount < 34; x += 2) {
                 if (isProtectedCompound(x, y) || isProtectedCompound(x + 2, y + 3)) continue;
                 if (x >= 75 && x <= 175 && y >= 180 && y <= 262) continue; // Lake Leonida
                 if (x >= 330 && x <= 406 && y >= 120 && y <= 215) continue; // Star & Venetian Island lawns
-                if (this.surfaceParkingLots.some((lot) => Math.hypot(lot.x0 - x, lot.y0 - y) < 26)) continue;
+                if (this.surfaceParkingLots.some((lot) => Math.hypot(lot.x0 - x, lot.y0 - y) < 24)) continue;
 
                 let blockOk = true;
                 for (let dy = 0; dy < 4 && blockOk; dy++) {
@@ -4421,6 +4616,87 @@ class LeonidaMap {
                     aisleCol: roadSide === "W" ? (x + 1) : (x + 1)
                 });
                 mainlandLotsCount++;
+            }
+        }
+
+        // 1D) Bespoke Real-Florida 90° Perpendicular Storefront & Facility Surface Lots (Zero Street Meters!):
+        //     - Hank's Waffles & Uncle Jack's Pawn (Waffle House 90° diner storefront stalls with yellow wheel-stops)
+        //     - SERA Space Center (Kennedy Space Center VAB 90° employee/engineer lots)
+        //     - Ambrosia "Allied Crystal" Sugar Refinery (US Sugar Clewiston 90° shift-worker lots)
+        //     - Mambas Stadium North/South Concourse (Hard Rock Stadium 90° tailgate plaza lots)
+        const bespokeFacilityLots = [
+            // Hank's Waffles & Pawn Shop (leaves door at 70.5, 211.5 wide open!)
+            { x0: 66,  y0: 211, orientation: "H", wallSide: "N" },
+            { x0: 72,  y0: 211, orientation: "H", wallSide: "N" },
+            { x0: 77,  y0: 206, orientation: "V", roadSide: "E" },
+            { x0: 77,  y0: 213, orientation: "V", roadSide: "E" },
+            // SERA Space Center — Cape Leonida Employee & Visitor Lots
+            { x0: 448, y0: 22,  orientation: "H", wallSide: "N" },
+            { x0: 446, y0: 36,  orientation: "H", wallSide: "N" },
+            { x0: 440, y0: 40,  orientation: "H", wallSide: "S" },
+            // Ambrosia "Allied Crystal" Sugar Refinery Worker Lots
+            { x0: 153, y0: 106, orientation: "H", wallSide: "N" },
+            { x0: 154, y0: 117, orientation: "H", wallSide: "N" },
+            // Mambas Stadium Concourse Tailgate Lots
+            { x0: 175, y0: 161, orientation: "H", wallSide: "S" },
+            { x0: 199, y0: 161, orientation: "H", wallSide: "S" }
+        ];
+        for (let bi = 0; bi < bespokeFacilityLots.length; bi++) {
+            const bl = bespokeFacilityLots[bi];
+            const spanX = bl.orientation === "H" ? 4 : 2;
+            const spanY = bl.orientation === "H" ? 2 : 4;
+            if (this.surfaceParkingLots.some((lot) =>
+                bl.x0 <= lot.asphaltMaxX + 1 && (bl.x0 + spanX - 1) >= lot.asphaltMinX - 1 &&
+                bl.y0 <= lot.asphaltMaxY + 1 && (bl.y0 + spanY - 1) >= lot.asphaltMinY - 1
+            )) {
+                continue;
+            }
+            let ok = true;
+            for (let dy = 0; dy < spanY && ok; dy++) {
+                for (let dx = 0; dx < spanX; dx++) {
+                    const cx = bl.x0 + dx;
+                    const cy = bl.y0 + dy;
+                    if (isProtectedCompound(cx, cy)) { ok = false; break; }
+                    const idx = cy * MAP_COLS + cx;
+                    const gt = this.surfaceGround[idx];
+                    const sz = this.surfaceLayer[idx] || 2;
+                    if (
+                        sz > 2 ||
+                        (gt !== GROUND_TYPE.PAWEMENT && gt !== GROUND_TYPE.FIELD) ||
+                        !isCleanLotArea((cx + 0.5) * TILE_SIZE, (cy + 0.5) * TILE_SIZE, sz)
+                    ) {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if (!ok) continue;
+            if (bl.orientation === "H") {
+                this.surfaceParkingLots.push({
+                    x0: bl.x0,
+                    y0: bl.y0,
+                    orientation: "H",
+                    wallSide: bl.wallSide,
+                    asphaltMinX: bl.x0,
+                    asphaltMaxX: bl.x0 + 3,
+                    asphaltMinY: bl.y0,
+                    asphaltMaxY: bl.y0 + 1,
+                    stallRow: bl.wallSide === "N" ? bl.y0 : (bl.y0 + 1),
+                    aisleRow: bl.wallSide === "N" ? (bl.y0 + 1) : bl.y0
+                });
+            } else {
+                this.surfaceParkingLots.push({
+                    x0: bl.x0,
+                    y0: bl.y0,
+                    orientation: "V",
+                    roadSide: bl.roadSide,
+                    asphaltMinX: bl.x0,
+                    asphaltMaxX: bl.x0 + 1,
+                    asphaltMinY: bl.y0,
+                    asphaltMaxY: bl.y0 + 3,
+                    stallCol: bl.roadSide === "W" ? (bl.x0 + 1) : bl.x0,
+                    aisleCol: bl.roadSide === "W" ? bl.x0 : (bl.x0 + 1)
+                });
             }
         }
 
@@ -4551,22 +4827,25 @@ class LeonidaMap {
         const avenueCurbSpecs = [
             // Port Gellhorn boulevards & urban avenues
             [52, 1, true], [55, -1, true],
-            [61, 1, false], [64, -1, false], [87, 1, false], [125, 1, false], [130, -1, false], [165, 1, false], [168, -1, false],
+            [61, 1, false], [64, -1, false], [68, 1, false], [71, -1, false], [87, 1, false], [90, -1, false], [125, 1, false], [130, -1, false], [165, 1, false], [168, -1, false],
             // Little Haiti & Wynwood avenues
             [175, 1, false], [178, -1, false], [187, 1, false], [190, -1, false], [199, 1, false], [202, -1, false], [211, 1, false], [214, -1, false], [223, 1, false], [226, -1, false],
             // Downtown & Little Havana avenues (1st Ave, 2nd Ave, Miami Ave, Flagler/NE 1st, Biscayne Blvd)
             [235, 1, false], [238, -1, false], [247, 1, false], [250, -1, false], [259, 1, false], [262, -1, false], [271, 1, false], [274, -1, false],
             [284, 1, true], [287, -1, true],
-            // South Beach avenues (West/Alton, Washington/Collins, Ocean Drive West side)
+            // South Beach & North Beach avenues (West/Alton, Washington/Collins, Ocean Drive West side)
             [424, 1, true], [427, -1, true], [434, 1, true], [437, -1, true], [444, 1, true]
         ];
         for (let ci = 0; ci < avenueCurbSpecs.length; ci++) {
             const [c, dc, isConvertedBoulevard] = avenueCurbSpecs[ci];
-            let r = 50;
+            const minScanR = isConvertedBoulevard ? 50 : 44;
+            let r = minScanR;
             while (r <= 372) {
                 const isEligibleRow = (ry) => {
-                    if (ry < 50 || ry > 372) return false;
+                    if (ry < minScanR || ry > 372) return false;
                     if (!isConvertedBoulevard && isProtectedCompound(c, ry)) return false;
+                    // Exclude SERA Space Center & Ambrosia Sugar Refinery from urban street parking bays (they use 90° facility lots!)
+                    if ((c >= 425 && ry <= 45) || (c >= 145 && c <= 169 && ry >= 98 && ry <= 128)) return false;
                     // Never carve commercial curbside parking bays next to 3D residential villa lots (which have their own private driveways)
                     if (Array.isArray(this.residentialHouses)) {
                         for (let hi = 0; hi < this.residentialHouses.length; hi++) {
@@ -4613,7 +4892,7 @@ class LeonidaMap {
                         const backGt = this.surfaceGround[backIdx];
                         const backSz = this.surfaceLayer[backIdx] || 2;
                         const isWideSidewalk = (backGt === GROUND_TYPE.PAWEMENT || backGt === GROUND_TYPE.FIELD) && backSz === 2;
-                        const isUrbanCommercialBlock = (c >= 175 && c <= 274 && backGt === GROUND_TYPE.BUILDING);
+                        const isUrbanCommercialBlock = (c >= 58 && c <= 324 && backGt === GROUND_TYPE.BUILDING);
                         if (!isWideSidewalk && !isUrbanCommercialBlock) return false;
                     }
                     // Never carve a curbside parking bay on the immediate corner tile next to a cross-street or T-junction (keeps traffic signals & crosswalk corners 100% clear)
@@ -4877,20 +5156,23 @@ class LeonidaMap {
 
         // =========================================================================
         // 2B) Build East-West Horizontal Cross-Street Curbside Parallel Parking Bays (dc = 0, dr = ±1)
-        //     along eligible commercial cross-streets in Calle Ocho / Little Havana, Wynwood,
-        //     Downtown, and South Beach cross-streets (5th-15th St / Espanola Way vicinity),
+        //     along eligible commercial cross-streets in Calle Ocho / Little Havana (incl. South Cuba),
+        //     Wynwood, Downtown, Port Gellhorn, North Vice Shores, and South/North Beach cross-streets,
         //     strictly single-sided per block and well clear of intersections & stop-lines!
         // =========================================================================
-        for (let r = 62; r <= 362; r++) {
+        for (let r = 46; r <= 372; r++) {
             for (const dr of [1, -1]) {
-                let c = 176;
+                let c = 56;
                 while (c <= 442) {
-                    if (c >= 323 && c <= 414) {
+                    if (r >= 82 && r <= 280 && c >= 323 && c <= 414) {
                         c = 415;
                         continue;
                     }
                     const isEligibleCol = (cx) => {
-                        if (cx < 176 || cx > 442 || (cx >= 323 && cx <= 414)) return false;
+                        if (cx < 56 || cx > 442 || (r >= 82 && r <= 280 && cx >= 323 && cx <= 414)) return false;
+                        // Dedicated VCIA Airport Terminal Curb (r=294), SERA & Ambrosia handled without street meters!
+                        if (r >= 292 && r <= 298 && cx >= 66 && cx <= 165) return false;
+                        if (cx >= 145 && cx <= 169 && r >= 98 && r <= 128) return false;
                         if (isProtectedCompound(cx, r)) return false;
                         if (this.boulevardParkingEsplanadeMask && this.boulevardParkingEsplanadeMask[r * MAP_COLS + cx]) return false;
                         if (Array.isArray(this.residentialHouses)) {
@@ -4951,7 +5233,7 @@ class LeonidaMap {
                         continue;
                     }
                     const runStart = c;
-                    while (c <= 442 && !(c >= 323 && c <= 414) && isEligibleCol(c)) {
+                    while (c <= 442 && !(r >= 82 && r <= 280 && c >= 323 && c <= 414) && isEligibleCol(c)) {
                         c++;
                     }
                     const runEnd = c - 1;
@@ -5095,6 +5377,173 @@ class LeonidaMap {
             }
         }
 
+        // =========================================================================
+        // 2B-VCIA) Dedicated VCIA International Airport Terminal Curbside Taxi & Shuttle Drop-Off Stand
+        //          (r = 294, dr = 1 along Terminal Departures/Arrivals Plaza — STRICTLY ZERO PARKING METERS!)
+        // =========================================================================
+        for (const c0 of [78, 88, 98, 108, 130, 142]) {
+            const r = 294, dr = 1, c1 = c0 + 2;
+            let vciaOk = true;
+            for (let cx = c0 - 1; cx <= c1 + 1; cx++) {
+                if (
+                    this.surfaceGround[r * MAP_COLS + cx] !== GROUND_TYPE.PAWEMENT ||
+                    this.surfaceGround[(r + 1) * MAP_COLS + cx] !== GROUND_TYPE.ROAD ||
+                    this.surfaceGround[(r + 2) * MAP_COLS + cx] !== GROUND_TYPE.ROAD ||
+                    this.isStopLineBlock(cx, r + 1)
+                ) {
+                    vciaOk = false;
+                    break;
+                }
+            }
+            if (!vciaOk) continue;
+            const navSample = this.getNavigationBlock(c0, r + 1, 2.0);
+            const baseParkAng = (navSample && navSample.right) ? 0 : Math.PI;
+            const stallLen = 82.0;
+            const taperMargin = 13.0;
+            const numStalls = 2;
+            const totalBayLen = numStalls * stallLen + taperMargin * 2.0;
+            const spanCenterX = ((c0 + c1 + 1) * 0.5) * TILE_SIZE;
+            const xMin = spanCenterX - totalBayLen * 0.5;
+            const xMax = spanCenterX + totalBayLen * 0.5;
+            const roadEdgeY = (r + 1) * TILE_SIZE;
+            const bayDepth = 40.0;
+            const surfZ = this.surfaceLayer[r * MAP_COLS + c0] || 2.0;
+            let spawnedVcia = 0;
+            const pendingVcia = [];
+            for (let k = 0; k < numStalls; k++) {
+                const stallCenterX = (xMin + taperMargin) + (k + 0.5) * stallLen;
+                const stallCenterY = roadEdgeY - 21.0;
+                if (!isCleanCurbSpot(stallCenterX, stallCenterY, surfZ)) continue;
+                const cx = Math.floor(stallCenterX / TILE_SIZE);
+                const stallHash = (((cx * 73856093) ^ ((r + k * 11) * 19349663)) >>> 0);
+                const pool = districtSpecs.VCIA_TERMINAL;
+                const specKey = pool[(c0 + k * 3) % pool.length];
+                spawnedVcia++;
+                pendingVcia.push({
+                    c: cx,
+                    r,
+                    dc: 0,
+                    dr,
+                    x: stallCenterX + ((((stallHash >>> 8) & 0xff) / 255.0) - 0.5) * 3.2,
+                    y: stallCenterY + (((stallHash & 0xff) / 255.0) - 0.5) * 2.0,
+                    stallCenterX,
+                    stallCenterY,
+                    stallLen: stallLen - 4.0,
+                    z: surfZ,
+                    angle: baseParkAng + ((((stallHash >>> 16) & 0xff) / 255.0) - 0.5) * 0.04,
+                    baseParkAng,
+                    roadEdgeY,
+                    bayDepth,
+                    isHorizontal: true,
+                    emptyStall: false,
+                    hasMeter: false,
+                    stallSeed: stallHash,
+                    districtKey: "VCIA_TERMINAL",
+                    specKey
+                });
+            }
+            if (spawnedVcia > 0) {
+                for (let cx = c0; cx <= c1; cx++) {
+                    this.voxelGrid[(2 * MAP_ROWS + r) * MAP_COLS + cx] = this.roadParkingNavIdx;
+                }
+                this.curbParkingStrips.push({
+                    isHorizontal: true,
+                    r,
+                    dr,
+                    c0,
+                    c1,
+                    roadEdgeY,
+                    xMin,
+                    xMax,
+                    bayDepth,
+                    z: surfZ,
+                    darkAsphalt: false,
+                    seed: c0 * 97
+                });
+                for (let k = 0; k < pendingVcia.length; k++) {
+                    districtCounts.VCIA_TERMINAL++;
+                    bays.push(pendingVcia[k]);
+                }
+            }
+        }
+
+        // =========================================================================
+        // 2C) Real-Florida Unmetered Island Conch Town, Bayou Catfish Dock, Mud Park & Kalaga Pull-Offs
+        //     (GROUND_TYPE.FIELD shoulders & resort/dockside gravel pads — ZERO meters, ZERO open-water bridge bays!)
+        // =========================================================================
+        const islandAndOutpostPulloffs = [
+            // Key West ("The Rusty Anchor Waterfront Bar" side lot & Overseas Highway shoulder)
+            { c: 209.5, r: 474.5, ang: 0,              dKey: "LEONIDA_KEYS",    specs: ["GATOR_4X4", "STINGER_CABRIO"] },
+            { c: 220.5, r: 474.5, ang: Math.PI,        dKey: "LEONIDA_KEYS",    specs: ["TURISMO_CABRIO", "CAMPER_PICKUP"] },
+            { c: 203.5, r: 440.5, ang: Math.PI * 0.5,  dKey: "LEONIDA_KEYS",    specs: ["PICKUP_TRUCK", "MINT_STALLION"] },
+            // Islamorada Conch Resort, Marathon Key, Big Pine Key & Key Largo
+            { c: 355.5, r: 451.0, ang: 0,              dKey: "LEONIDA_KEYS",    specs: ["STINGER_CABRIO", "GATOR_4X4"] },
+            { c: 365.5, r: 448.0, ang: Math.PI,        dKey: "LEONIDA_KEYS",    specs: ["CAMPER_PICKUP", "HARLEY_BIKE"] },
+            { c: 394.0, r: 423.0, ang: 0,              dKey: "LEONIDA_KEYS",    specs: ["TURISMO_CABRIO", "PICKUP_TRUCK"] },
+            { c: 318.0, r: 473.0, ang: 0,              dKey: "LEONIDA_KEYS",    specs: ["CAMPER_PICKUP", "BEETLE_BUG"] },
+            { c: 260.0, r: 473.0, ang: 0,              dKey: "LEONIDA_KEYS",    specs: ["PICKUP_TRUCK", "GATOR_4X4"] },
+            { c: 426.0, r: 391.0, ang: 0,              dKey: "LEONIDA_KEYS",    specs: ["STINGER_CABRIO", "SILVER_ROADSTER"] },
+            // Grassrivers Bayou Catfish Dock & Thrillbilly Mud Park Outposts (Tamiami Trail IRL)
+            { c: 122.5, r: 398.5, ang: Math.PI * 0.5,  dKey: "GRASSRIVERS_MUD", specs: ["PICKUP_TRUCK", "GATOR_4X4"] },
+            { c: 63.5,  r: 451.5, ang: Math.PI * 0.5,  dKey: "GRASSRIVERS_MUD", specs: ["GATOR_4X4", "CAMPER_PICKUP"] },
+            { c: 94.5,  r: 450.5, ang: 0,              dKey: "GRASSRIVERS_MUD", specs: ["PICKUP_TRUCK", "CHALLENGER_RT"] },
+            { c: 123.5, r: 450.5, ang: Math.PI,        dKey: "GRASSRIVERS_MUD", specs: ["CAMPER_PICKUP", "HARLEY_BIKE"] },
+            { c: 162.0, r: 474.0, ang: 0,              dKey: "GRASSRIVERS_MUD", specs: ["GATOR_4X4", "PICKUP_TRUCK"] },
+            // Mount Kalaga Fire Lookout Ranger Trailhead (Ocala National Forest IRL)
+            { c: 138.5, r: 24.5,  ang: 0,              dKey: "GRASSRIVERS_MUD", specs: ["GATOR_4X4", "CAMPER_PICKUP"] }
+        ];
+        for (let pi = 0; pi < islandAndOutpostPulloffs.length; pi++) {
+            const po = islandAndOutpostPulloffs[pi];
+            const perpX = -Math.sin(po.ang);
+            const perpY = Math.cos(po.ang);
+            for (let si = 0; si < po.specs.length; si++) {
+                const off = (si - 0.5) * 78.0;
+                const px = po.c * TILE_SIZE + perpX * off;
+                const py = po.r * TILE_SIZE + perpY * off;
+                const tc = Math.floor(px / TILE_SIZE);
+                const tr = Math.floor(py / TILE_SIZE);
+                if (tc < 4 || tc >= MAP_COLS - 4 || tr < 4 || tr >= MAP_ROWS - 4) continue;
+                const tIdx = tr * MAP_COLS + tc;
+                if (this.surfaceGround[tIdx] !== GROUND_TYPE.FIELD) continue;
+                if ((this.bridgeMask && this.bridgeMask[tIdx]) || (this.bridgeRampMask && this.bridgeRampMask[tIdx])) continue;
+                // Ensure all 4 surrounding tiles are dry land (no water cliff or road edge overlap)
+                let dryOk = true;
+                for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+                    const ng = this.surfaceGround[(tr + dy) * MAP_COLS + (tc + dx)];
+                    if (ng === GROUND_TYPE.WATER || ng === GROUND_TYPE.ROAD || ng === GROUND_TYPE.BUILDING) {
+                        dryOk = false;
+                        break;
+                    }
+                }
+                if (!dryOk) continue;
+                // Clear non-trunk soft shrubs/palms within 32px or skip if near solid obstacle/door/tikiBar
+                if (Array.isArray(this.tikiBars) && this.tikiBars.some(tb => Math.hypot(tb.x - px, tb.y - py) < 58)) continue;
+                const sz = this.surfaceLayer[tIdx] || 2.0;
+                if (!isCleanCurbSpot(px, py, sz)) continue;
+                if (bays.some(ob => Math.hypot(ob.x - px, ob.y - py) < 68)) continue;
+                districtCounts[po.dKey] = (districtCounts[po.dKey] || 0) + 1;
+                bays.push({
+                    c: tc,
+                    r: tr,
+                    dc: 0,
+                    dr: 0,
+                    x: px,
+                    y: py,
+                    stallCenterX: px,
+                    stallCenterY: py,
+                    stallWidth: 74.0,
+                    z: sz,
+                    angle: po.ang + (si === 0 ? -0.04 : 0.05),
+                    isLotParked: true,
+                    isIslandFieldBay: true,
+                    emptyStall: false,
+                    hasMeter: false,
+                    districtKey: po.dKey,
+                    specKey: po.specs[si]
+                });
+            }
+        }
+
         // Canonical GTA VI Key-Art Ocean Drive Curbside Hero Vehicles (parked in real c=444 recessed bays right by spawn!)
         let bestTulipBay = null, bestTulipDist = Infinity;
         for (let bi = 0; bi < bays.length; bi++) {
@@ -5157,7 +5606,7 @@ class LeonidaMap {
         }
         for (let bi = 0; bi < bays.length; bi++) {
             const bay = bays[bi];
-            if (!bay || bay.isLotParked || bay.isHorizontal || !bay.emptyStall) continue;
+            if (!bay || bay.isLotParked || bay.isHorizontal || bay.isIslandFieldBay || !bay.emptyStall) continue;
             const roadC = bay.c + (bay.dc || 0);
             const roadR = bay.r;
             const rKey = (roadR << 16) | (roadC & 0xffff);

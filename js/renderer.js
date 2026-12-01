@@ -13604,6 +13604,7 @@ class RetroRenderer {
             const bayVis = this._queryStaticChunkGrid(this.map.curbParkingBays, "x", "y", minX - 80, minY - 80, maxX + 80, maxY + 80, "_bayIdx");
             for (let vi = 0; vi < bayVis.length; vi++) {
                 const bay = bayVis[vi];
+                if (bay.isIslandFieldBay) continue;
                 const bi = bay._bayIdx !== undefined ? bay._bayIdx : vi;
                 const scx = bay.stallCenterX !== undefined ? bay.stallCenterX : bay.x;
                 const scy = bay.stallCenterY !== undefined ? bay.stallCenterY : bay.y;

@@ -6294,6 +6294,20 @@ class WorldObjectEngine {
             "TRASH_CAN", "PAYPHONE_BOOTH", "FOOD_CART", "TRAFFIC_CONE_SET",
             "MENU_BOARD", "STREET_BENCH", "TRASH_CAN"
         ];
+        const vciaAirportKinds = [
+            "BUS_STOP_SHELTER", "STREET_BENCH", "TRASH_CAN", "RECYCLE_BIN",
+            "NEWS_STAND", "PAYPHONE_BOOTH", "BUS_STOP_SHELTER", "TRASH_CAN"
+        ];
+        const gellhornIndustrialKinds = [
+            "TRASH_CAN", "PAYPHONE_BOOTH", "TRAFFIC_CONE_SET", "STREET_BENCH",
+            "HYDRANT", "NEWS_STAND", "MAILBOX", "BUS_STOP_SHELTER"
+        ];
+        const seraSpaceKinds = [
+            "TRASH_CAN", "RECYCLE_BIN", "STREET_BENCH", "BUS_STOP_SHELTER"
+        ];
+        const keysIslandKinds = [
+            "NEWS_STAND", "RECYCLE_BIN", "TRASH_CAN", "MENU_BOARD", "STREET_BENCH"
+        ];
         let kIdx = 0;
 
         // Check which neighbor is an active ROAD tile (ignoring off-street parking lots) so we place the prop near the curb facing the street
@@ -6309,11 +6323,21 @@ class WorldObjectEngine {
             return true;
         };
 
-        const tryPlaceStreetPropAt = (c, r) => {
+        const tryPlaceStreetPropAt = (c, r, allowKeysTownField = false) => {
+            // Zero urban street furniture in Mount Kalaga wilderness forest or Grassrivers swamp!
+            if ((c <= 152 && r <= 49) || (c < 185 && r >= 375)) return false;
             const idx = r * M + c;
-            if (g[idx] !== GROUND_TYPE.PAWEMENT) return false;
+            const gtHere = g[idx];
+            const isKeysTownTile = Boolean(
+                allowKeysTownField &&
+                c >= 190 && r >= 385 &&
+                gtHere === GROUND_TYPE.FIELD &&
+                map.islandTownWalkMask &&
+                map.islandTownWalkMask[idx] === 1
+            );
+            if (gtHere !== GROUND_TYPE.PAWEMENT && !isKeysTownTile) return false;
             const blk1 = map.getBlockInfo ? map.getBlockInfo(c, r, 1) : null;
-            if (blk1 && blk1.lid === 69) return false;
+            if (blk1 && (blk1.lid === 69 || blk1.lid === 77)) return false;
 
             let curbDx = 0, curbDy = 0, armAng = 0, hasRoad = false;
             if (isActiveStreet(c + 1, r)) {
@@ -6324,14 +6348,31 @@ class WorldObjectEngine {
                 curbDx = 0; curbDy = 18; armAng = Math.PI * 0.5; hasRoad = true;
             } else if (isActiveStreet(c, r - 1)) {
                 curbDx = 0; curbDy = -18; armAng = -Math.PI * 0.5; hasRoad = true;
+            } else if (isKeysTownTile) {
+                // Key West / Islamorada Sloppy Joe's rule: pink brochure racks & blue recycle bins tucked along Conch storefront walls!
+                if (g[r * M + (c + 1)] === GROUND_TYPE.BUILDING) {
+                    curbDx = 16; curbDy = 0; armAng = Math.PI; hasRoad = true;
+                } else if (g[r * M + (c - 1)] === GROUND_TYPE.BUILDING) {
+                    curbDx = -16; curbDy = 0; armAng = 0; hasRoad = true;
+                } else if (g[(r + 1) * M + c] === GROUND_TYPE.BUILDING) {
+                    curbDx = 0; curbDy = 16; armAng = -Math.PI * 0.5; hasRoad = true;
+                } else if (g[(r - 1) * M + c] === GROUND_TYPE.BUILDING) {
+                    curbDx = 0; curbDy = -16; armAng = Math.PI * 0.5; hasRoad = true;
+                }
             }
             if (!hasRoad) return false;
 
             const px = (c + 0.5) * TILE_SIZE + curbDx;
             const py = (r + 0.5) * TILE_SIZE + curbDy;
 
-            // Ensure not blocking any parking bay, surface parking lot, interior door, tree/palm canopy, cafe parasol, soda machine, streetlamp, or mission payphone
-            if (Array.isArray(map.curbParkingStrips) && map.curbParkingStrips.some(st => st.c === c && ((r >= st.r0 - 1 && r <= st.r1 + 1) || (py >= st.yMin - 24 && py <= st.yMax + 24)))) {
+            // Ensure not blocking any vertical OR horizontal parking bay, surface parking lot, interior door, tree/palm canopy, cafe parasol, soda machine, streetlamp, or mission payphone
+            if (Array.isArray(map.curbParkingStrips) && map.curbParkingStrips.some(st => st.isHorizontal
+                ? (st.r === r && ((c >= st.c0 - 1 && c <= st.c1 + 1) || (px >= st.xMin - 24 && px <= st.xMax + 24)))
+                : (st.c === c && ((r >= st.r0 - 1 && r <= st.r1 + 1) || (py >= st.yMin - 24 && py <= st.yMax + 24)))
+            )) {
+                return false;
+            }
+            if (Array.isArray(map.curbParkingBays) && map.curbParkingBays.some(b => Math.hypot(b.x - px, b.y - py) < 42)) {
                 return false;
             }
             if (Array.isArray(map.surfaceParkingLots) && map.surfaceParkingLots.some(lot => c >= lot.asphaltMinX && c <= lot.asphaltMaxX && r >= lot.asphaltMinY && r <= lot.asphaltMaxY)) {
@@ -6370,8 +6411,18 @@ class WorldObjectEngine {
                 return false;
             }
 
-            const isOceanDriveOrBeach = (c >= 406 && c <= 462 && r >= 44 && r <= 372);
-            const roster = isOceanDriveOrBeach ? oceanDriveKinds : urbanMiamiKinds;
+            let roster = urbanMiamiKinds;
+            if (r >= 385) {
+                roster = keysIslandKinds;
+            } else if (c >= 425 && r <= 45) {
+                roster = seraSpaceKinds;
+            } else if (c >= 66 && c <= 166 && r >= 290 && r <= 298) {
+                roster = vciaAirportKinds;
+            } else if (c < 172) {
+                roster = gellhornIndustrialKinds;
+            } else if (c >= 406 && c <= 462 && r >= 46 && r <= 372) {
+                roster = oceanDriveKinds;
+            }
             const detHash = ((c * 73856093) ^ (r * 19349663) ^ (kIdx * 83492791)) >>> 0;
             const kind = roster[detHash % roster.length];
             kIdx++;
@@ -6391,28 +6442,55 @@ class WorldObjectEngine {
                 broken: false,
                 timer: 0,
                 geyserTimer: 0,
-                neonPink: (kIdx % 2 === 0),
+                neonPink: isKeysTownTile ? true : (kIdx % 2 === 0),
                 variant: detHash % 4
             });
             return true;
         };
 
-        // Pass 1: Heart of Miami (Ocean Drive, Lummus Park, South Beach, Mid-Beach, Espanola Way, Downtown, Little Cuba, Wynwood, Star Island)
-        for (let r = 46; r <= 376; r += 3) {
-            for (let c = 164; c <= 460; c += 3) {
-                if (this.streetProps.length >= 1020) break;
-                tryPlaceStreetPropAt(c, r);
+        // Pass 1: North & Central Miami Core (North Beach, Mid-Beach, Wynwood, Little Haiti, Downtown, Star Island)
+        for (let r = 46; r <= 258; r += 4) {
+            for (let c = 168; c <= 460; c += 3) {
+                if (this.streetProps.length >= 760) break;
+                tryPlaceStreetPropAt(c, r, false);
             }
-            if (this.streetProps.length >= 1020) break;
+            if (this.streetProps.length >= 760) break;
         }
 
-        // Pass 2: Outer Leonida Districts (Port Gellhorn, North Beach, SERA Approach, Keys)
-        for (let r = 24; r < MAP_ROWS - 24; r += 6) {
-            for (let c = 24; c < M - 24; c += 6) {
-                if (this.streetProps.length >= 1380) break;
-                tryPlaceStreetPropAt(c, r);
+        // Pass 2: South Miami Core (South Beach, Ocean Drive, Brickell South & South Little Cuba / Calle Ocho r = 259..375)
+        for (let r = 259; r <= 375; r += 3) {
+            for (let c = 168; c <= 460; c += 3) {
+                if (this.streetProps.length >= 1180) break;
+                tryPlaceStreetPropAt(c, r, false);
             }
-            if (this.streetProps.length >= 1380) break;
+            if (this.streetProps.length >= 1180) break;
+        }
+
+        // Pass 3: VCIA International Airport Terminal Frontage (Shuttle Shelters, Waiting Benches & Bins — 0 Meters!)
+        for (let r = 292; r <= 294; r++) {
+            for (let c = 74; c <= 158; c += 5) {
+                if (this.streetProps.length >= 1225) break;
+                tryPlaceStreetPropAt(c, r, false);
+            }
+        }
+
+        // Pass 4: Port Gellhorn, North Vice Shores & SERA Space Center Plaza (r = 24..285)
+        for (let r = 24; r <= 285; r += 5) {
+            for (let c = 38; c <= 456; c += 5) {
+                if (r >= 46 && c >= 168 && c <= 415) continue;
+                if (this.streetProps.length >= 1420) break;
+                tryPlaceStreetPropAt(c, r, false);
+            }
+            if (this.streetProps.length >= 1420) break;
+        }
+
+        // Pass 5: Leonida Keys Conch Island Towns (Key West Sloppy Joe's / Rusty Anchor, Islamorada, Marathon, Big Pine, Key Largo)
+        for (let r = 386; r <= 482; r += 2) {
+            for (let c = 192; c <= 440; c += 2) {
+                if (this.streetProps.length >= 1520) break;
+                tryPlaceStreetPropAt(c, r, true);
+            }
+            if (this.streetProps.length >= 1520) break;
         }
 
         // Rebuild map.floraGrid after all WorldObjectEngine flora & booth clearance passes (solid-trunk trees only; ferns/bushes allow 100% pass-through!)

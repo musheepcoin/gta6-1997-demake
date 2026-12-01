@@ -4663,9 +4663,139 @@ function runSimulations() {
         console.log("");
     }
 
+    // =========================================================================
+    // SCENARIO 64: REAL-FLORIDA OUTER MAP OVERHAUL (11 ZONES IRL PHOTO FIDELITY)
+    // =========================================================================
+    console.log("--- SCENARIO 64: REAL-FLORIDA OUTER ZONES (WAFFLE HOUSE, NASA SERA, MIA CURB, KEYS, AMBROSIA & MUD PARK) ---");
+    {
+        const { g: g64 } = createGameInstance(cmpBuf, true);
+        const TS = 64;
+        g64.map.aerialSearchHelis = [];
+        g64.map.jetSkiers = [];
+        g64.setWantedLevel(0);
+        g64.seedCityCurbsideParkedVehicles();
+
+        const bays64 = g64.map.curbParkingBays || [];
+        const lots64 = g64.map.surfaceParkingLots || [];
+        const props64 = (g64.map.objectEngine && g64.map.objectEngine.streetProps) || [];
+        const lamps64 = g64.map.streetlights || [];
+        const events64 = g64.map.streetEvents || [];
+
+        // 1. Bespoke 90° Facility Lots (Hank's Waffles, SERA Space Center, Ambrosia Sugar) + Unmetered MIA Curb & Island/Outpost Pull-offs
+        const hanksBays = bays64.filter((b) => !b.emptyStall && b.c >= 65 && b.c <= 80 && b.r >= 205 && b.r <= 217);
+        const seraBays = bays64.filter((b) => !b.emptyStall && b.c >= 438 && b.c <= 454 && b.r >= 20 && b.r <= 43);
+        const ambrosiaBays = bays64.filter((b) => !b.emptyStall && b.c >= 151 && b.c <= 160 && b.r >= 105 && b.r <= 120);
+        const vciaBays = bays64.filter((b) => !b.emptyStall && b.r === 294 && b.c >= 76 && b.c <= 150);
+        const vciaMeters = vciaBays.filter((b) => b.hasMeter).length +
+            props64.filter((p) => p.kind === "PARKING_METER" && p.homeX >= 68 * TS && p.homeX <= 164 * TS && p.homeY >= 290 * TS && p.homeY <= 299 * TS).length;
+        const keysBays = bays64.filter((b) => !b.emptyStall && b.c >= 190 && b.r >= 385);
+        const keysMeters = keysBays.filter((b) => b.hasMeter).length +
+            props64.filter((p) => p.kind === "PARKING_METER" && p.homeY >= 385 * TS).length;
+        const mudKalagaBays = bays64.filter((b) => !b.emptyStall && ((b.c < 180 && b.r >= 385) || (b.c <= 150 && b.r <= 40)));
+
+        // Verify zero 3D street prop overlaps any horizontal or vertical curbParkingStrip
+        const strips64 = g64.map.curbParkingStrips || [];
+        let propStripOverlaps = 0;
+        for (const sp of props64) {
+            const pc = Math.floor(sp.homeX / TS);
+            const pr = Math.floor(sp.homeY / TS);
+            const hit = strips64.some((st) => st.isHorizontal
+                ? (st.r === pr && sp.homeX >= st.xMin - 8 && sp.homeX <= st.xMax + 8)
+                : (st.c === pc && sp.homeY >= st.yMin - 8 && sp.homeY <= st.yMax + 8)
+            );
+            if (hit) propStripOverlaps++;
+        }
+
+        assert(
+            hanksBays.length >= 4 &&
+            seraBays.length >= 4 &&
+            ambrosiaBays.length >= 2 &&
+            vciaBays.length >= 6 &&
+            vciaMeters === 0 &&
+            keysBays.length >= 8 &&
+            keysMeters === 0 &&
+            mudKalagaBays.length >= 6 &&
+            lots64.length >= 30 &&
+            propStripOverlaps === 0,
+            `Outer-Zone Parking & Zero-Meter Invariants: Hanks90=${hanksBays.length}, SERA90=${seraBays.length}, Ambrosia90=${ambrosiaBays.length}, VCIA_TaxiStand=${vciaBays.length} (meters=${vciaMeters}), Keys=${keysBays.length} (meters=${keysMeters}), Mud/Kalaga=${mudKalagaBays.length}, totalLots=${lots64.length}, propStripOverlaps=${propStripOverlaps}`
+        );
+
+        // 2. Streetscapes: Key West / Keys Coastal Globe Lamps (0 on bridges!), Club Nine1Nine VIP Line, South Little Cuba & Stadium Events
+        const keysTownLamps = lamps64.filter((sl) => sl.r >= 386 && sl.c >= 190 && sl.style === "STAR_RESORT");
+        const bridgeLamps = lamps64.filter((sl) => sl.r >= 385 && g64.map.bridgeMask && g64.map.bridgeMask[sl.r * 512 + sl.c] > 0);
+        const swampLamps = lamps64.filter((sl) => sl.r >= 385 && sl.c < 180);
+        const nine1nineEvents = events64.filter((ev) => ev.x >= 435 * TS && ev.x <= 448 * TS && ev.y >= 75 * TS && ev.y <= 84 * TS);
+        const keysEvents = events64.filter((ev) => ev.y >= 385 * TS);
+        const southCubaEvents = events64.filter((ev) => ev.x >= 235 * TS && ev.x <= 280 * TS && ev.y >= 300 * TS && ev.y <= 340 * TS);
+        const keysProps = props64.filter((p) => p.homeY >= 385 * TS && p.homeX >= 190 * TS);
+
+        assert(
+            keysTownLamps.length >= 4 &&
+            bridgeLamps.length === 0 &&
+            swampLamps.length === 0 &&
+            nine1nineEvents.length >= 1 &&
+            keysEvents.length >= 3 &&
+            southCubaEvents.length >= 2 &&
+            keysProps.length >= 4,
+            `Outer-Zone Streetscapes: KeysTownLamps=${keysTownLamps.length} (bridgeLamps=${bridgeLamps.length}, swampLamps=${swampLamps.length}), Nine1NineEvents=${nine1nineEvents.length}, KeysEvents=${keysEvents.length}, SouthCubaEvents=${southCubaEvents.length}, KeysProps=${keysProps.length}`
+        );
+
+        // 3. Real-Florida Zone Profiles & Pedestrian Archetype Discipline (SERA Scientists, VCIA Travelers, Kalaga Calm, Key West Town Peds!)
+        const tm64 = g64.trafficManager;
+        g64.renderer.zoomOffsetBlocks = 0;
+        g64.worldMinutes = 14 * 60; // 14:00
+        const profSera = tm64.getZoneTrafficProfile(448 * TS, 28 * TS, null);
+        const profAmb = tm64.getZoneTrafficProfile(150 * TS, 114 * TS, null);
+        const profKalaga = tm64.getZoneTrafficProfile(136 * TS, 27 * TS, null);
+        const profVcia = tm64.getZoneTrafficProfile(112 * TS, 295 * TS, null);
+        const profSouthCuba = tm64.getZoneTrafficProfile(258 * TS, 324 * TS, null);
+        g64.worldMinutes = 22.5 * 60; // 22:30 Club Nine1Nine peak
+        const prof919Night = tm64.getZoneTrafficProfile(441 * TS, 80 * TS, null);
+        g64.worldMinutes = 11 * 60; // 11:00 North Beach daytime
+        const prof919Day = tm64.getZoneTrafficProfile(441 * TS, 80 * TS, null);
+
+        // Verify 0 bikini/beach-surfer peds at SERA, VCIA & Kalaga across 40 deterministic samples each
+        let badOutfits = 0;
+        for (let s = 0; s < 40; s++) {
+            const pSera = tm64.chooseDistrictPedSpec(455, 22, true, g64.map, s); // even when coastalSandMask=true!
+            const pVcia = tm64.chooseDistrictPedSpec(112, 293, false, g64.map, s);
+            const pKal = tm64.chooseDistrictPedSpec(136, 27, true, g64.map, s);
+            for (const sp of [pSera, pVcia, pKal]) {
+                if (sp.g24Type && (sp.g24Type.startsWith("bikini_") || sp.g24Type === "surfer_guy" || sp.g24Type.startsWith("beach_guy_"))) {
+                    badOutfits++;
+                }
+            }
+        }
+
+        // Verify Key West town center (214, 470) spawns walking island tourists via islandTownWalkMask while open-water bridges stay 0
+        g64.peds.length = 0;
+        g64.worldMinutes = 15 * 60;
+        const kwArea = g64.map.getOnScreenMapArea(214 * TS, 470.5 * TS, 2.0, 1280, 720, 5.0);
+        const kwProf = tm64.getZoneTrafficProfile(214 * TS, 470.5 * TS, kwArea);
+        for (let i = 0; i < 16; i++) {
+            tm64.generateTrafficPeds(kwArea, 2.0, 214 * TS, 470.5 * TS, kwProf);
+        }
+        const kwPeds = g64.peds.filter((p) => !p.dead).length;
+        const inv64 = g64.director.auditWorldInvariants();
+
+        assert(
+            profSera.zoneId === "SERA_SPACE_COAST" && profSera.maxPeds <= 26 &&
+            profAmb.zoneId === "AMBROSIA_SUGAR_REFINERY" && profAmb.maxPeds <= 32 &&
+            profKalaga.zoneId === "MOUNT_KALAGA_WILDERNESS" && profKalaga.maxPeds <= 20 &&
+            profVcia.zoneId === "VCIA_AIRPORT_TERMINAL" && profVcia.maxCars >= 28 &&
+            profSouthCuba.zoneId === "LITTLE_HAVANA_WYNWOOD" &&
+            prof919Night.zoneId === "NORTH_BEACH_NINE1NINE" && prof919Night.maxCars > prof919Day.maxCars &&
+            badOutfits === 0 &&
+            kwPeds >= 8 &&
+            inv64.ok,
+            `Outer-Zone Profiles & Archetypes: SERA_peds=${profSera.maxPeds}, Ambrosia_peds=${profAmb.maxPeds}, Kalaga_peds=${profKalaga.maxPeds}, VCIA_cars=${profVcia.maxCars}, 919_Night=${prof919Night.maxCars}>Day=${prof919Day.maxCars}, badOutfits=${badOutfits}, KeyWestPeds=${kwPeds}, Invariants=${inv64.ok}`
+        );
+        console.log("");
+    }
+
     console.log("================================================================================");
     if (allPassed) {
-        console.log("  🎉 ALL 63 FULL-GAME 200-LOOP AUDIT, REAL-MIAMI ZONE/TIME/ZOOM DENSITY ENGINE, ANTI-FRUSTRATION PACING & MMO SCENARIOS PASSED 100%!");
+        console.log("  🎉 ALL 64 FULL-GAME 200-LOOP AUDIT, REAL-FLORIDA 14-ZONE PHOTO-TRUTH ENGINE, ANTI-FRUSTRATION PACING & MMO SCENARIOS PASSED 100%!");
         console.log("================================================================================");
         process.exit(0);
     } else {

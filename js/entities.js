@@ -7206,7 +7206,35 @@ class TrafficManager {
                 "COSSIE_RS", "REGAL_SEDAN", "LELAND_SEDAN", "BMX_BIKE", "BMX_BIKE",
                 "E_SCOOTER", "SUPERBIKE", "HARLEY_BIKE", "VICE_CAB", "GATOR_4X4"
             ];
-        } else if (bx >= 435 && bx <= 476 && by >= 44 && by <= 368) {
+        } else if (bx >= 425 && by <= 45) {
+            // SERA Space Center — Cape Leonida (Kennedy Space Center IRL: low civilian foot traffic, engineering shift cars!)
+            zoneId = "SERA_SPACE_COAST";
+            const isShift = (hour >= 7.0 && hour <= 19.0);
+            baseCars = isShift ? 18 : 8;
+            basePeds = isShift ? 18 : 8;
+            maxHeavyNear = 2;
+            cruiseSpeed = 82;
+            carPool = [
+                "LELAND_SEDAN", "REGAL_SEDAN", "GATOR_4X4", "BOXVILLE_VAN",
+                "PICKUP_TRUCK", "MUNDANO_WAGON", "VCPD_CRUISER", "COSSIE_RS"
+            ];
+        } else if (bx >= 408 && bx <= 476 && by >= 46 && by <= 118) {
+            // North Beach, Vice Point & Club Nine1Nine (Sunny Isles / E11EVEN Nightclub Surge 20:00-03:00!)
+            zoneId = "NORTH_BEACH_NINE1NINE";
+            const isClubNight = (hour >= 20.0 || hour < 3.0);
+            const isDay = (hour >= 8.5 && hour < 20.0);
+            baseCars = isClubNight ? 32 : (isDay ? 24 : 15);
+            basePeds = isClubNight ? 132 : (isDay ? 96 : 56);
+            banHeavyTrucks = isClubNight;
+            maxHeavyNear = 2;
+            cruiseSpeed = isClubNight ? 74 : 82;
+            carPool = [
+                "STINGER_CABRIO", "TURISMO_CABRIO", "VICE_CHEETAH", "PENETRATOR_GT",
+                "BANSHEE_GT", "PORKA_TURBO", "STRETCH_LIMO", "STRETCH_LIMO",
+                "VICE_CAB", "VICE_CAB", "GATOR_4X4", "SUPERBIKE", "HARLEY_BIKE",
+                "REGAL_SEDAN", "LELAND_SEDAN"
+            ];
+        } else if (bx >= 435 && bx <= 476 && by > 118 && by <= 368) {
             // Ocean Drive, Lummus Park & South Beach Strip (Peak at sunset & neon night 18:00-02:45!)
             zoneId = "OCEAN_DRIVE_SOBE";
             const isNeonNightPeak = (hour >= 18.0 || hour < 2.75);
@@ -7224,7 +7252,7 @@ class TrafficManager {
                 "HARLEY_BIKE", "BMX_BIKE", "E_SCOOTER", "VICE_CAB", "VICE_CAB",
                 "GATOR_4X4", "STRETCH_LIMO", "COSSIE_RS"
             ];
-        } else if (bx >= 408 && bx < 435 && by >= 44 && by <= 368) {
+        } else if (bx >= 408 && bx < 435 && by > 118 && by <= 368) {
             // Collins Ave, Washington Ave & Espanola Way
             zoneId = "COLLINS_ESPANOLA";
             const isActive = (hour >= 8.0 || hour < 2.0);
@@ -7237,24 +7265,64 @@ class TrafficManager {
                 "GATOR_4X4", "SUPERBIKE", "HARLEY_BIKE", "E_SCOOTER", "BMX_BIKE",
                 "CITY_BUS", "TOUR_COACH", "BOXVILLE_VAN", "STRETCH_LIMO"
             ];
+        } else if (bx >= 62 && bx <= 169 && by >= 285 && by <= 300) {
+            // VCIA International Airport Terminal Curbside (MIA Arrivals/Departures: Yellow Cabs, Shuttles, Limos & Travelers!)
+            zoneId = "VCIA_AIRPORT_TERMINAL";
+            const isFlightHours = (hour >= 5.5 && hour <= 23.5);
+            baseCars = isFlightHours ? 32 : 18;
+            basePeds = isFlightHours ? 92 : 44;
+            maxHeavyNear = 4;
+            cruiseSpeed = 76;
+            carPool = [
+                "VICE_CAB", "VICE_CAB", "VICE_CAB", "VICE_CAB", "VICE_CAB",
+                "TOUR_COACH", "TOUR_COACH", "CITY_BUS", "STRETCH_LIMO", "STRETCH_LIMO",
+                "GATOR_4X4", "GATOR_4X4", "BOXVILLE_VAN", "BOXVILLE_VAN",
+                "REGAL_SEDAN", "LELAND_SEDAN"
+            ];
+        } else if (bx >= 132 && bx <= 174 && by >= 86 && by <= 166) {
+            // Ambrosia "Allied Crystal" Sugar Refinery (US Sugar Clewiston IRL: heavy molasses tankers & pickups, low worker-only peds!)
+            zoneId = "AMBROSIA_SUGAR_REFINERY";
+            const isShift = (hour >= 6.0 && hour <= 19.5);
+            baseCars = isShift ? 22 : 12;
+            basePeds = isShift ? 24 : 12;
+            maxHeavyNear = 5;
+            cruiseSpeed = 80;
+            carPool = [
+                "TANKER_RIG", "TANKER_RIG", "TANKER_RIG", "FLATBED_TRUCK", "FLATBED_TRUCK",
+                "PICKUP_TRUCK", "PICKUP_TRUCK", "CAMPER_PICKUP", "BOXVILLE_VAN",
+                "GATOR_4X4", "HARLEY_BIKE"
+            ];
         } else if (
             (bx >= 318 && bx <= 370 && by >= 282 && by <= 346) ||
             (bx >= 34 && bx <= 92 && by >= 200 && by <= 268)
         ) {
-            // Port of Vice City (PortMiami) & Port Gellhorn Docks — Freight-dominated fleet!
+            // Port of Vice City (PortMiami) & Port Gellhorn Docks & Hank's Waffles Strip
             zoneId = "VICE_PORT_INDUSTRIAL";
-            const isShift = (hour >= 6.0 && hour <= 19.5);
+            const isShift = (hour >= 6.0 && hour <= 20.5);
             baseCars = isShift ? 26 : 16;
             basePeds = isShift ? 48 : 26;
             maxHeavyNear = 6;
             cruiseSpeed = 78;
             carPool = [
-                "FLATBED_TRUCK", "FLATBED_TRUCK", "FLATBED_TRUCK", "TANKER_RIG", "TANKER_RIG",
-                "BOXVILLE_VAN", "BOXVILLE_VAN", "BOXVILLE_VAN", "PICKUP_TRUCK", "PICKUP_TRUCK",
-                "GATOR_4X4", "CAMPER_PICKUP", "REGAL_SEDAN", "LELAND_SEDAN"
+                "FLATBED_TRUCK", "FLATBED_TRUCK", "TANKER_RIG", "TANKER_RIG",
+                "BOXVILLE_VAN", "BOXVILLE_VAN", "PICKUP_TRUCK", "PICKUP_TRUCK",
+                "CAMPER_PICKUP", "GATOR_4X4", "CHALLENGER_RT", "TULIP_MUSCLE",
+                "HARLEY_BIKE", "REGAL_SEDAN", "VCPD_CRUISER"
             ];
-        } else if (bx >= 265 && bx <= 339 && by >= 100 && by <= 220) {
-            // Brickell & Downtown Financial District — Peak daytime rush, calmer late night!
+        } else if (bx >= 170 && bx <= 208 && by >= 152 && by <= 188) {
+            // Vice City Mambas Stadium District (Hard Rock Stadium Miami Gardens: Game-Evening Surge!)
+            zoneId = "MAMBAS_STADIUM_DISTRICT";
+            const isGameEve = (hour >= 16.0 && hour <= 22.5);
+            baseCars = isGameEve ? 30 : ((hour >= 7.5 && hour < 16.0) ? 22 : 13);
+            basePeds = isGameEve ? 126 : ((hour >= 7.5 && hour < 16.0) ? 82 : 42);
+            maxHeavyNear = 3;
+            carPool = [
+                "GATOR_4X4", "GATOR_4X4", "PICKUP_TRUCK", "CHALLENGER_RT", "TULIP_MUSCLE",
+                "REGAL_SEDAN", "LELAND_SEDAN", "VICE_CAB", "TOUR_COACH", "CITY_BUS",
+                "HOTDOG_VAN", "SUPERBIKE"
+            ];
+        } else if (bx >= 265 && bx <= 339 && by >= 100 && by <= 307) {
+            // Brickell & Downtown Financial District (incl. South Brickell y = 279..307) — Peak daytime rush, calmer late night!
             zoneId = "BRICKELL_DOWNTOWN";
             const isRushDay = (hour >= 7.0 && hour <= 19.5);
             const isEvening = (hour > 19.5 && hour <= 23.5);
@@ -7267,8 +7335,8 @@ class TrafficManager {
                 "VICE_CAB", "VICE_CAB", "CITY_BUS", "BOXVILLE_VAN",
                 "STRETCH_LIMO", "SUPERBIKE", "E_SCOOTER"
             ];
-        } else if (bx >= 170 && bx <= 325 && by >= 88 && by <= 296) {
-            // Calle Ocho / Little Havana, Little Haiti & Wynwood Arts District
+        } else if (bx >= 169 && bx <= 325 && by >= 84 && by <= 375) {
+            // Calle Ocho / Little Havana (incl. South Little Cuba y = 307..375), Little Haiti & Wynwood Arts District
             zoneId = "LITTLE_HAVANA_WYNWOOD";
             const isLively = (hour >= 8.0 || hour < 1.25);
             baseCars = isLively ? 30 : 17;
@@ -7280,12 +7348,61 @@ class TrafficManager {
                 "PICKUP_TRUCK", "BOXVILLE_VAN", "HOTDOG_VAN", "VICE_CAB",
                 "HARLEY_BIKE", "SUPERBIKE", "BMX_BIKE", "CITY_BUS"
             ];
-        } else if (by >= 380) {
-            // Leonida Keys & Overseas Highway
+        } else if (bx <= 152 && by <= 49) {
+            // Mount Kalaga National Forest (Ocala Forest IRL: quiet pine wilderness, 4x4s/campers, very few hikers!)
+            zoneId = "MOUNT_KALAGA_WILDERNESS";
+            const isDay = (hour >= 6.5 && hour <= 20.0);
+            baseCars = isDay ? 10 : 4;
+            basePeds = isDay ? 14 : 5;
+            banHeavyTrucks = true;
+            maxHeavyNear = 0;
+            cruiseSpeed = 86;
+            carPool = [
+                "GATOR_4X4", "CAMPER_PICKUP", "PICKUP_TRUCK", "HARLEY_BIKE", "MUNDANO_WAGON"
+            ];
+        } else if (bx > 152 && bx <= 332 && by <= 83) {
+            // North Vice Shores & Golden Glades Resort Lagoons
+            zoneId = "NORTH_VICE_SHORES";
+            const isDay = (hour >= 7.5 && hour <= 22.0);
+            baseCars = isDay ? 24 : 13;
+            basePeds = isDay ? 68 : 32;
+            banHeavyTrucks = true;
+            maxHeavyNear = 1;
+            cruiseSpeed = 84;
+            carPool = [
+                "STINGER_CABRIO", "TURISMO_CABRIO", "GATOR_4X4", "PORKA_TURBO",
+                "SILVER_ROADSTER", "REGAL_SEDAN", "LELAND_SEDAN", "VICE_CAB", "SUPERBIKE"
+            ];
+        } else if (bx >= 34 && bx < 170 && by >= 50 && by <= 284) {
+            // Port Gellhorn Highway Strip & Speedway Perimeter
+            zoneId = "PORT_GELLHORN_STRIP";
+            const isDay = (hour >= 7.0 && hour <= 21.5);
+            baseCars = isDay ? 25 : 14;
+            basePeds = isDay ? 62 : 30;
+            maxHeavyNear = 3;
+            carPool = [
+                "PICKUP_TRUCK", "CAMPER_PICKUP", "GATOR_4X4", "CHALLENGER_RT",
+                "TULIP_MUSCLE", "FJORD_FASTBACK", "FLATBED_TRUCK", "BOXVILLE_VAN",
+                "HARLEY_BIKE", "VCPD_CRUISER", "MUNDANO_WAGON"
+            ];
+        } else if (bx < 180 && by >= 376) {
+            // Grassrivers Everglades & Thrillbilly Mud Park (Tamiami Trail IRL: sparse swamp 4x4s/pickups & outpost fishermen!)
+            zoneId = "GRASSRIVERS_MUD_SWAMP";
+            const isDay = (hour >= 7.0 && hour <= 20.5);
+            baseCars = isDay ? 16 : 9;
+            basePeds = isDay ? 28 : 14;
+            maxHeavyNear = 2;
+            cruiseSpeed = 88;
+            carPool = [
+                "GATOR_4X4", "GATOR_4X4", "PICKUP_TRUCK", "PICKUP_TRUCK",
+                "CAMPER_PICKUP", "CAMPER_PICKUP", "HARLEY_BIKE", "CHALLENGER_RT", "TULIP_MUSCLE"
+            ];
+        } else if (by >= 376) {
+            // Leonida Keys & Overseas Highway (Key Largo, Islamorada, Marathon, Big Pine, Key West)
             zoneId = "LEONIDA_KEYS_HIGHWAY";
-            const isDayTrip = (hour >= 7.5 && hour <= 21.0);
+            const isDayTrip = (hour >= 7.5 && hour <= 22.0);
             baseCars = isDayTrip ? 26 : 15;
-            basePeds = isDayTrip ? 78 : 42;
+            basePeds = isDayTrip ? 78 : 44;
             maxHeavyNear = 2;
             cruiseSpeed = 92;
             carPool = [
@@ -7397,8 +7514,62 @@ class TrafficManager {
             return spec;
         };
 
+        // 1A. SERA Spaceport & Cape Leonida Launch Complex (bx >= 415, by <= 45) — evaluated BEFORE coastal sand so 0 beachgoers spawn at NASA!
+        if (bx >= 415 && by <= 45) {
+            const spaceportPool = [
+                "g2_scientist", "g2_scientist", "g2_scientist", "g2_zaibatsu",
+                "dockworker_orange", "dockworker_yellow", "g2_civ_greysuit"
+            ];
+            const gType = pickFrom(spaceportPool);
+            return decoratePedSpec({
+                kind: "CIVILIAN",
+                g24Type: gType,
+                shirtColor: "#e2e8f0",
+                hp: 42,
+                speed: 23 + (r1 % 5),
+                carryProp: gType === "g2_scientist" ? "CLIPBOARD" : undefined
+            });
+        }
+
+        // 1B. VCIA International Airport Terminal Frontage (bx = 62..169, by = 290..299) — Luggage Travelers, Executives & Ground Crew!
+        if (bx >= 62 && bx <= 169 && by >= 290 && by <= 299) {
+            const airportPool = [
+                "vc_tourist", "vc_tourist", "g2_zaibatsu", "g2_civ_greysuit",
+                "g2_civ_burgundy", "g2_civ_lilac", "vc_sailor", "dockworker_yellow",
+                "civ0", "civ2"
+            ];
+            const gType = pickFrom(airportPool);
+            const prop = (gType === "g2_zaibatsu" || gType === "g2_civ_greysuit")
+                ? "BRIEFCASE"
+                : ((gType === "vc_tourist" || gType === "g2_civ_lilac" || gType === "g2_civ_burgundy") ? "SHOPPING_BAG" : undefined);
+            return decoratePedSpec({
+                kind: "CIVILIAN",
+                g24Type: gType,
+                shirtColor: "#38bdf8",
+                hp: 38,
+                speed: 24 + (r1 % 5),
+                carryProp: prop
+            });
+        }
+
+        // 1C. Mount Kalaga National Forest Wilderness (bx <= 152, by <= 49) — Hikers & Trail Campers (0 beach bikinis on mountain lagoons!)
+        if (bx <= 152 && by <= 49) {
+            const kalagaPool = [
+                "vc_jogger", "g2_civ_darkgreen", "g2_civ_blueshorts", "g2_redneck_blond",
+                "vc_tourist", "g2_redneck_red"
+            ];
+            const gType = pickFrom(kalagaPool);
+            return decoratePedSpec({
+                kind: "CIVILIAN",
+                g24Type: gType,
+                shirtColor: "#16a34a",
+                hp: 40,
+                speed: 23 + (r1 % 5)
+            });
+        }
+
         // 1. Vice Beach Golden Sand Strollers, Bikini Beachgoers, Joggers, Shirtless Surfers & Bodybuilders
-        if (isSand || (bx >= 450 && bx <= 484 && by >= 46 && by <= 375)) {
+        if ((isSand && bx >= 325 && by >= 46 && by <= 385) || (bx >= 450 && bx <= 484 && by >= 46 && by <= 375)) {
             const beachPool = [
                 "bikini_pink", "bikini_cyan", "bikini_yellow", "bikini_red", "bikini_white",
                 "surfer_guy", "beach_guy_red", "beach_guy_yellow", "beach_guy_lime",
@@ -7416,22 +7587,6 @@ class TrafficManager {
                 speed: isJogger ? (39 + (r1 % 5)) : (isChild ? 22 : (22 + (r1 % 5))),
                 isJogger,
                 isChild
-            });
-        }
-
-        // 1B. SERA Spaceport & Cape Leonida Launch Complex (bx >= 415, by <= 45)
-        if (bx >= 415 && by <= 45) {
-            const spaceportPool = [
-                "g2_scientist", "g2_scientist", "g2_zaibatsu", "dockworker_orange",
-                "dockworker_yellow", "g2_civ_greysuit", "vc_tourist"
-            ];
-            const gType = pickFrom(spaceportPool);
-            return decoratePedSpec({
-                kind: "CIVILIAN",
-                g24Type: gType,
-                shirtColor: "#e2e8f0",
-                hp: 42,
-                speed: 23 + (r1 % 5)
             });
         }
 
@@ -7483,8 +7638,8 @@ class TrafficManager {
             });
         }
 
-        // 4. Little Cuba / Calle Ocho (bx = 255..325, by = 215..292)
-        if (bx >= 255 && bx <= 325 && by >= 215 && by <= 292) {
+        // 4. Little Cuba / Calle Ocho (incl. South Little Cuba y = 215..375)
+        if (bx >= 170 && bx <= 325 && by >= 215 && by <= 375 && !(bx >= 265 && by <= 307 && by < 245)) {
             const cubaPool = [
                 "vc_cuban", "vc_cuban", "vc_cuban", "vc_hawaiian_red",
                 "vc_tourist", "g2_civ_aqua", "g2_civ_redtee", "g2_civ_yellowtee",
@@ -7534,11 +7689,12 @@ class TrafficManager {
             });
         }
 
-        // 7. Leonida Keys Tropical Islands (by >= 400)
-        if (by >= 400) {
+        // 7. Leonida Keys Tropical Conch Islands (bx >= 180, by >= 385)
+        if (bx >= 180 && by >= 385) {
             const keysPool = [
-                "vc_tourist", "surfer_guy", "vc_sailor", "bikini_cyan", "bikini_yellow",
-                "bikini_pink", "vc_hawaiian_red", "g2_civ_blueshorts", "g2_civ_yellowtee", "g2_civ_aqua"
+                "vc_tourist", "vc_tourist", "vc_sailor", "vc_hawaiian_red",
+                "g2_civ_blueshorts", "g2_civ_yellowtee", "g2_civ_aqua",
+                "surfer_guy", "bikini_cyan", "bikini_pink"
             ];
             const gType = pickFrom(keysPool);
             return decoratePedSpec({
@@ -7550,11 +7706,11 @@ class TrafficManager {
             });
         }
 
-        // 7B. Port of Vice City (bx = 328..363, by = 298..338), Port Gellhorn Docks (bx = 36..88, by = 201..265) & Allied Sugar Refinery (bx = 138..168, by = 96..132)
+        // 7B. Port of Vice City (bx = 328..363, by = 298..338), Port Gellhorn Docks (bx = 36..66, by = 201..265) & Allied Sugar Refinery (bx = 135..172, by = 92..165)
         if (
             (bx >= 328 && bx <= 363 && by >= 298 && by <= 338) ||
-            (bx >= 36 && bx <= 88 && by >= 201 && by <= 265) ||
-            (bx >= 138 && bx <= 168 && by >= 96 && by <= 132)
+            (bx >= 36 && bx <= 66 && by >= 201 && by <= 265) ||
+            (bx >= 135 && bx <= 172 && by >= 92 && by <= 165)
         ) {
             const portWorkerPool = [
                 "dockworker_yellow", "dockworker_orange", "dockworker_yellow", "dockworker_orange",
@@ -7636,24 +7792,31 @@ class TrafficManager {
             return { type: "SOLO", members: [single] };
         }
 
-        const isBeach = isSand || (bx >= 450 && bx <= 484 && by >= 46 && by <= 375);
         const isSpaceport = bx >= 415 && by <= 45;
-        const isBoardwalk = (bx >= 447 && bx <= 464) && by >= 44 && by <= 362;
-        const isOceanDrive = bx >= 408 && bx <= 450 && by >= 40 && by <= 370;
-        const isCuba = bx >= 255 && bx <= 325 && by >= 215 && by <= 292;
+        const isAirportCurb = bx >= 62 && bx <= 169 && by >= 290 && by <= 299;
+        const isKalagaForest = bx <= 152 && by <= 49;
+        const isBeach = !isSpaceport && !isAirportCurb && !isKalagaForest && (
+            (isSand && bx >= 325 && by >= 46 && by <= 385) ||
+            (bx >= 450 && bx <= 484 && by >= 46 && by <= 375)
+        );
+        const isBoardwalk = (bx >= 447 && bx <= 464) && by >= 46 && by <= 362;
+        const isOceanDrive = bx >= 408 && bx <= 450 && by >= 46 && by <= 370;
+        const isCuba = bx >= 170 && bx <= 325 && by >= 215 && by <= 375;
         const isWynwood = bx >= 165 && bx <= 265 && by >= 92 && by <= 212;
         const isStarIsland = bx >= 328 && bx <= 407 && by >= 118 && by <= 215;
-        const isDowntown = bx >= 265 && bx <= 345 && by >= 105 && by <= 214;
-        const isFrontier = bx <= 155;
+        const isDowntown = bx >= 265 && bx <= 345 && by >= 105 && by <= 307;
+        const isFrontier = bx <= 178 && !isAirportCurb;
         const isIndustrial =
             (bx >= 328 && bx <= 363 && by >= 298 && by <= 338) ||
-            (bx >= 36 && bx <= 88 && by >= 201 && by <= 265) ||
-            (bx >= 138 && bx <= 168 && by >= 96 && by <= 132);
+            (bx >= 36 && bx <= 66 && by >= 201 && by <= 265) ||
+            (bx >= 135 && bx <= 172 && by >= 92 && by <= 165);
 
         const roll = r % 100;
         let formType = "SOLO";
-        if (isIndustrial || isSpaceport) {
-            formType = roll < 68 ? "SOLO" : "COUPLE";
+        if (isIndustrial || isSpaceport || isKalagaForest) {
+            formType = roll < 76 ? "SOLO" : "COUPLE";
+        } else if (isAirportCurb) {
+            formType = roll < 64 ? "SOLO" : (roll < 90 ? "COUPLE" : "FAMILY");
         } else if (isBoardwalk) {
             formType = roll < 62 ? "SOLO" : (roll < 86 ? "COUPLE" : (roll < 95 ? "FRIEND_GROUP" : "FAMILY"));
         } else {
@@ -8440,16 +8603,24 @@ class TrafficManager {
             if (occupied) continue;
 
             const onVenetianTile = (bx >= 338 && bx < 408 && by >= 115 && by <= 230);
-            const onOceanDriveTile = (bx >= 444 && bx <= 447 && by >= 44 && by <= 368);
+            const onOceanDriveTile = (bx >= 444 && bx <= 447 && by >= 46 && by <= 368);
+            const onVciaAirportTile = (bx >= 64 && bx <= 168 && by >= 293 && by <= 299);
             const onPortFreightTile = (
                 (bx >= 318 && bx <= 370 && by >= 282 && by <= 346) ||
-                (bx >= 34 && bx <= 92 && by >= 200 && by <= 268)
+                (bx >= 34 && bx <= 66 && by >= 200 && by <= 268) ||
+                (bx >= 135 && bx <= 172 && by >= 92 && by <= 165)
             );
+            const vciaAirportPool = [
+                "VICE_CAB", "VICE_CAB", "VICE_CAB", "VICE_CAB", "TOUR_COACH",
+                "CITY_BUS", "STRETCH_LIMO", "GATOR_4X4", "BOXVILLE_VAN", "REGAL_SEDAN"
+            ];
             const localPool = onVenetianTile
                 ? venetianSafePool
-                : (onPortFreightTile
-                    ? portFreightPool
-                    : (onOceanDriveTile ? oceanDriveSafePool : (profile.carPool || defaultPool)));
+                : (onVciaAirportTile
+                    ? vciaAirportPool
+                    : (onPortFreightTile
+                        ? portFreightPool
+                        : (onOceanDriveTile ? oceanDriveSafePool : (profile.carPool || defaultPool))));
 
             const vz = map.getHeightAtPixel(vx, vy, 4.0);
             const roadAngle = dirs[Math.floor(Math.random() * dirs.length)].angle;
@@ -8619,16 +8790,24 @@ class TrafficManager {
             const nav = map.getNavigationBlock(bx, by, camZ);
             if (!nav) continue;
             const inPrisonYard = (bx >= 57 && bx <= 67 && by >= 77 && by <= 145);
-            const isSand = !!(map.coastalSandMask && map.coastalSandMask[by * MAP_COLS + bx] === 1 && nav.groundType === GROUND_TYPE.FIELD);
+            const isSand = !!(map.coastalSandMask && map.coastalSandMask[by * MAP_COLS + bx] === 1 && nav.groundType === GROUND_TYPE.FIELD && bx >= 325 && by >= 46 && by <= 385);
             const isLummusLawn = Boolean(
                 !isSand &&
                 bx >= 449 && bx <= 462 && by >= 46 && by <= 362 &&
                 nav.groundType === GROUND_TYPE.FIELD
             );
+            const isIslandTownField = Boolean(
+                !isSand &&
+                !isLummusLawn &&
+                nav.groundType === GROUND_TYPE.FIELD &&
+                map.islandTownWalkMask &&
+                map.islandTownWalkMask[by * MAP_COLS + bx] === 1
+            );
             if (
                 nav.groundType !== GROUND_TYPE.PAWEMENT &&
                 !isSand &&
                 !isLummusLawn &&
+                !isIslandTownField &&
                 !(nav.groundType === GROUND_TYPE.FIELD && inPrisonYard)
             ) {
                 continue;
