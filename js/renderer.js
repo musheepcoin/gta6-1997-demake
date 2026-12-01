@@ -6064,7 +6064,7 @@ class RetroRenderer {
 
                 // 6O. Authentic 1997 GTA 1 / 1999 GTA 2 3ds Max Pre-Rendered Pixel-Art Companion Dog Sheets
                 //     24 bespoke 22x15 top-down frames (4 breeds x 6 poses: IDLE_0, IDLE_1, TROT_0..3, facing East +X)
-                //     + braided pixel-art leash cord at y = 4072, x = 12..662 (100% alpha-free strip inside 2048x4096).
+                //     + braided pixel-art leash cord at y = 2802, x = 384..1034 (verified 100% empty & zero overlap with peds/props/ads).
                 //     Matches NPC (`civ0`/`lucia`) tonal contour philosophy, 5-stop cylindrical dorsal shading & texel grain!
                 {
                     const dogPals = {
@@ -6575,8 +6575,8 @@ class RetroRenderer {
                         meta.sprites.objects[key] = [ax, ay, pw, ph];
                     };
 
-                    let dogCursorX = 12;
-                    const dogAtlasY = 4072;
+                    let dogCursorX = 384;
+                    const dogAtlasY = 2802;
                     for (const breedKey of ["golden", "frenchie", "dalmatian", "doberman"]) {
                         const frames = dogSheets[breedKey];
                         const pal = dogPals[breedKey];

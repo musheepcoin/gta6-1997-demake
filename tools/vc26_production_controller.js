@@ -4816,18 +4816,46 @@ function runSimulations() {
         const breedKeys = ["golden", "frenchie", "dalmatian", "doberman"];
         let registeredDogFrames = 0;
         let validDogDims = true;
+        const dogRectsList = [];
         for (const bk of breedKeys) {
             for (let fi = 0; fi < 6; fi++) {
-                const rc = meta65.sprites.objects[`dog_${bk}_${fi}`];
+                const kName = `dog_${bk}_${fi}`;
+                const rc = meta65.sprites.objects[kName];
                 if (Array.isArray(rc) && rc.length === 4) {
                     registeredDogFrames++;
-                    if (rc[2] !== 22 || rc[3] !== 15 || rc[1] !== 4072 || rc[0] < 12 || rc[0] + rc[2] > 680) {
+                    dogRectsList.push([kName, rc]);
+                    if (rc[2] !== 22 || rc[3] !== 15 || rc[1] !== 2802 || rc[0] < 384 || rc[0] + rc[2] > 1060) {
                         validDogDims = false;
                     }
                 }
             }
         }
         const leashRc = meta65.sprites.objects["dog_leash_seg"];
+        if (Array.isArray(leashRc)) dogRectsList.push(["dog_leash_seg", leashRc]);
+
+        // Verify ZERO atlas rectangle overlap between dog sprites and EVERY ped (including beach_guy_lime at y=4062!), vehicle, or other object!
+        let atlasOverlapCount = 0;
+        const rectsOverlap = (a, b) => !(a[0] + a[2] <= b[0] || a[0] >= b[0] + b[2] || a[1] + a[3] <= b[1] || a[1] >= b[1] + b[3]);
+        if (meta65.sprites.peds) {
+            for (const pKey of Object.keys(meta65.sprites.peds)) {
+                const frMap = meta65.sprites.peds[pKey];
+                for (const fk of Object.keys(frMap || {})) {
+                    const pr = frMap[fk];
+                    if (!Array.isArray(pr) || pr.length < 4) continue;
+                    for (const [, dr] of dogRectsList) {
+                        if (rectsOverlap(pr, dr)) atlasOverlapCount++;
+                    }
+                }
+            }
+        }
+        for (const oKey of Object.keys(meta65.sprites.objects)) {
+            if (oKey.startsWith("dog_")) continue;
+            const or = meta65.sprites.objects[oKey];
+            if (!Array.isArray(or) || or.length < 4) continue;
+            for (const [, dr] of dogRectsList) {
+                if (rectsOverlap(or, dr)) atlasOverlapCount++;
+            }
+        }
 
         // Spawn all 4 breeds next to player (2 trotting, 2 idle) and verify pushAtlasSprite3D renders each breed's atlas UVs + silhouette shadow!
         g65.peds.length = 0;
@@ -4852,7 +4880,7 @@ function runSimulations() {
         let shadowHits = 0;
         const origPushAtlas = r65.pushAtlasSprite3D.bind(r65);
         r65.pushAtlasSprite3D = function(rect, xPx, yPx, zBlocks, angleRad, scale, drawOrder, cr, cg, cb, ca, pitchZ) {
-            if (Array.isArray(rect) && rect[1] === 4072 && rect[2] === 22 && rect[3] === 15) {
+            if (Array.isArray(rect) && rect[1] === 2802 && rect[2] === 22 && rect[3] === 15) {
                 matchedDogUvs.add(`${rect[0]}_${rect[1]}`);
                 if (ca < 0.9 && cr < 0.1) shadowHits++;
             }
@@ -4865,11 +4893,12 @@ function runSimulations() {
         assert(
             registeredDogFrames === 24 &&
             validDogDims &&
+            atlasOverlapCount === 0 &&
             Array.isArray(leashRc) && leashRc[2] === 10 && leashRc[3] === 5 &&
             matchedDogUvs.size === 4 &&
             shadowHits === 4 &&
             !rendSrc65.includes("5) Torso, Dalmatian spots, collar, head, ears & dark nose tip"),
-            `All 24 pixel-art companion dog frames + braided leash registered & rendered in 3D with silhouette shadows (frames=${registeredDogFrames}, validDims=${validDogDims}, renderedBreeds=${matchedDogUvs.size}, shadows=${shadowHits})`
+            `All 24 pixel-art companion dog frames + braided leash registered & rendered in 3D with ZERO atlas overlap (frames=${registeredDogFrames}, overlaps=${atlasOverlapCount}, renderedBreeds=${matchedDogUvs.size}, shadows=${shadowHits})`
         );
         console.log("");
     }
